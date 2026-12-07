@@ -275,7 +275,7 @@ handlers.record = function(player, ses, p)
 	end
 	local d = {
 		t = filtered, g = p.g, th = p.th, st = num(p.st), pr = num(p.pr),
-		ft = type(p.ft) == "string" and p.ft or nil,
+		ft = type(p.ft) == "string" and p.ft or nil, ex = p.ex == true,
 	}
 	local msg, ok = Engine.record(ses.S, d, type(p.accs) == "table" and p.accs or {})
 	return { ok = ok, toast = msg }

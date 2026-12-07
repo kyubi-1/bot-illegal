@@ -15,7 +15,7 @@
     "StarterPlayer": {
       "StarterPlayerScripts": {
         "PlatineUI": {
-          "$path": "src/client/PlatineUI.client.luau"
+          "$path": "src/client/PlatineUI"
         }
       }
     }

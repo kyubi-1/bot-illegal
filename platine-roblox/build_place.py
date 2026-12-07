@@ -29,16 +29,24 @@ def item(cls, name, children="", source=None):
     return '<Item class="%s" referent="%s"><Properties>%s</Properties>%s</Item>\n' % (cls, ref(), props, children)
 
 
-def script(path):
+def script(path, name=None, children=""):
     """Fichier .luau -> Script, LocalScript ou ModuleScript selon son suffixe (convention Rojo)."""
     base = os.path.basename(path)
     with open(path, encoding="utf-8") as f:
         src = f.read()
     if base.endswith(".server.luau"):
-        return item("Script", base[: -len(".server.luau")], source=src)
+        return item("Script", name or base[: -len(".server.luau")], children, source=src)
     if base.endswith(".client.luau"):
-        return item("LocalScript", base[: -len(".client.luau")], source=src)
-    return item("ModuleScript", base[: -len(".luau")], source=src)
+        return item("LocalScript", name or base[: -len(".client.luau")], children, source=src)
+    return item("ModuleScript", name or base[: -len(".luau")], children, source=src)
+
+
+def script_dir(directory):
+    """Dossier avec init.*.luau -> script nommé comme le dossier, les autres fichiers en enfants (convention Rojo)."""
+    files = sorted(os.listdir(directory))
+    init = next(f for f in files if f.startswith("init.") and f.endswith(".luau"))
+    kids = "".join(script(os.path.join(directory, f)) for f in files if f.endswith(".luau") and f != init)
+    return script(os.path.join(directory, init), os.path.basename(directory), kids)
 
 
 def folder(name, directory):
@@ -52,7 +60,7 @@ def main():
     body += item(
         "StarterPlayer",
         "StarterPlayer",
-        item("StarterPlayerScripts", "StarterPlayerScripts", script(os.path.join(SRC, "client", "PlatineUI.client.luau"))),
+        item("StarterPlayerScripts", "StarterPlayerScripts", script_dir(os.path.join(SRC, "client", "PlatineUI"))),
     )
     out = os.path.join(ROOT, "Platine.rbxlx")
     with open(out, "w", encoding="utf-8") as f:

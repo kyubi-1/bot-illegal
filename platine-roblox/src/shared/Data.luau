@@ -60,6 +60,39 @@ Data.MERCH = {
 	{ k = "post", n = "Poster", c = 2, p = 12, r = 0.0015 },
 }
 
+-- Emoji des thèmes (assistant du studio)
+Data.THEME_ICON = {
+	Ambition = "🚀", Rupture = "💔", ["La nuit"] = "🌙", Quartier = "🏙️", ["Fête"] = "🎉",
+	Famille = "🏡", Argent = "💸", Amour = "❤️",
+}
+Data.GENRE_ICON = { Rap = "🎤", Drill = "🥶", ["R&B"] = "🎷", Pop = "✨", Afro = "🌍", ["Électro"] = "🎛️" }
+Data.MAX_DRAFTS = 30
+
+-- Certifications : seuils en streams cumulés (singles) ; les albums en ventes, divisés par 10.
+Data.CERT_GOLD, Data.CERT_PLAT, Data.CERT_DIA = 250e3, 1e6, 10e6
+function Data.cert(units, album)
+	local k = album and 0.1 or 1
+	if units >= Data.CERT_DIA * k then
+		local n = math.floor(units / (Data.CERT_DIA * k))
+		return n > 1 and (n .. "× Diamant") or "Diamant", "dia"
+	elseif units >= Data.CERT_PLAT * k then
+		local n = math.floor(units / (Data.CERT_PLAT * k))
+		return n > 1 and (n .. "× Platine") or "Platine", "plat"
+	elseif units >= Data.CERT_GOLD * k then
+		return "Or", "gold"
+	end
+	return nil, nil
+end
+
+-- Teinte stable tirée d'un texte (pochettes générées)
+function Data.hue(s)
+	local h = 0
+	for i = 1, #s do
+		h = (h * 31 + string.byte(s, i)) % 1000003
+	end
+	return (h % 360) / 360
+end
+
 ---------------------------------------------------------------- formules
 function Data.year(w)
 	return math.ceil(w / 52)

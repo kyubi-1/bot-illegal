@@ -162,6 +162,7 @@ function Engine.new(name, genre, home)
 		hype = 10, energy = 100, skill = 20, songs = {}, albums = {}, arts = arts, ns = {}, na = {},
 		offers = {}, tours = {}, merch = {}, awards = {}, years = {}, ye = { y = 1, s = {}, a = {} },
 		hist = {}, log = { "Bienvenue ! Enregistre ton premier son au studio." }, ach = {},
+		meArt = {}, news = {}, feed = {}, ml = 0,
 	}
 	for _ = 1, 170 do
 		table.insert(S.ns, npcSong(S, math.floor(rnd(0, 22))))
@@ -178,9 +179,10 @@ function Engine.fix(S)
 	for _, k in { "songs", "albums", "arts", "ns", "na", "offers", "tours", "awards", "hist", "log" } do
 		S[k] = S[k] or {}
 	end
-	for _, k in { "merch", "years", "ach" } do
+	for _, k in { "merch", "years", "ach", "meArt", "news", "feed" } do
 		S[k] = S[k] or {}
 	end
+	S.ml = S.ml or 0
 	S.ye = S.ye or { y = 1, s = {}, a = {} }
 	S.ye.s = S.ye.s or {}
 	S.ye.a = S.ye.a or {}
@@ -239,31 +241,54 @@ function Engine.charts(S, weekly)
 		r.pos = i
 	end
 
+	-- Artist 100 : points cumulés de tous les titres de chaque artiste
+	local artById = {}
+	for _, a in S.arts do
+		artById[a.id] = a
+	end
+	local byA, ar = {}, {}
+	for _, r in so do
+		local key = r.me and "__me" or r.o.ai
+		local e = byA[key]
+		if not e then
+			local obj = r.me and S.meArt or artById[r.o.ai] or {}
+			e = { o = obj, t = r.a, a = "", me = r.me, v = 0, g = r.g }
+			byA[key] = e
+			table.insert(ar, e)
+		end
+		e.v += r.o.pts or 0
+		if e.a == "" then
+			e.a = "Titre phare : " .. r.t
+		end
+	end
+	sortBy(ar, function(r)
+		return r.v
+	end)
+	for i, r in ar do
+		r.pos = i
+	end
+
 	if weekly then
-		for i, r in so do
-			local o = r.o
-			o.lp0 = o.lp
-			o.lp = (i <= 100) and i or nil
-			if o.lp then
-				o.wk = (o.wk or 0) + 1
-				o.pp = math.min(o.pp or 999, i)
-				if r.me then
-					S.best = math.min(S.best or 999, i)
+		local function track(list, limit, bestKey)
+			for i, r in list do
+				local o = r.o
+				o.lp0 = o.lp
+				o.lp = (i <= limit) and i or nil
+				if o.lp then
+					o.wk = (o.wk or 0) + 1
+					o.pp = math.min(o.pp or 999, i)
+					if i == 1 then
+						o.n1 = (o.n1 or 0) + 1
+					end
+					if r.me then
+						S[bestKey] = math.min(S[bestKey] or 999, i)
+					end
 				end
 			end
 		end
-		for i, r in al do
-			local o = r.o
-			o.lp0 = o.lp
-			o.lp = (i <= 200) and i or nil
-			if o.lp then
-				o.wk = (o.wk or 0) + 1
-				o.pp = math.min(o.pp or 999, i)
-				if r.me then
-					S.bestA = math.min(S.bestA or 999, i)
-				end
-			end
-		end
+		track(so, 100, "best")
+		track(al, 200, "bestA")
+		track(ar, 100, "bestArt")
 	end
 
 	local reg = {}
@@ -291,6 +316,8 @@ function Engine.charts(S, weekly)
 		mineA = filter(al, function(r)
 			return r.me
 		end),
+		art = slice(ar, 100),
+		mineArt = byA["__me"],
 	}
 end
 
@@ -536,9 +563,9 @@ function Engine.nextWeek(S)
 		local deep = s.single and 1 or 0.35
 		local fm = ((s.fp or 0) > 0) and (1 + s.fp / 150) or 1
 		s.w = (s.q / 100) ^ 1.3 * (3 * F ^ 0.9 + 4000) * (0.6 + S.hype / 60) * decay * vir * deep * fm
-			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * rnd(0.88, 1.12)
+			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * (s.ex and 1.06 or 1) * rnd(0.88, 1.12)
 		s.s = s.w / 500 * (1 + S.hype / 100)
-		s.ra = s.w * (lab and lab.radio or 0.15) * rnd(0.8, 1.2)
+		s.ra = s.w * (lab and lab.radio or 0.15) * (s.ex and 0.5 or 1) * rnd(0.8, 1.2)
 		s.pts = s.w + s.s * 80 + s.ra * 0.3
 		s.tot = (s.tot or 0) + s.w
 		str += s.w
@@ -666,22 +693,23 @@ function Engine.nextWeek(S)
 	local best = C.mine[1]
 	if best then
 		if best.pos <= 100 then
-			table.insert(msgs, 1, string.format("« %s » est n°%d au Hot 100.", best.t, best.pos))
+			table.insert(msgs, 1, string.format("« %s » est n°%d au Bloxboard Hot 100.", best.t, best.pos))
 		else
-			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Hot 100.", best.t))
+			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Bloxboard Hot 100.", best.t))
 		end
 	end
 	local bestA = C.mineA[1]
 	if bestA and bestA.pos <= 200 then
-		table.insert(msgs, string.format("« %s » est n°%d au Top 200 albums.", bestA.t, bestA.pos))
+		table.insert(msgs, string.format("« %s » est n°%d au Bloxboard 200.", bestA.t, bestA.pos))
 	end
 	local B, BA, FF = S.best or 1e9, S.bestA or 1e9, fans(S)
 	for _, c in {
-		{ "t100", B <= 100, "Première entrée au Hot 100 !" },
-		{ "t40", B <= 40, "Top 40 du Hot 100 !" },
+		{ "t100", B <= 100, "Première entrée au Bloxboard Hot 100 !" },
+		{ "t40", B <= 40, "Top 40 du Bloxboard Hot 100 !" },
 		{ "t10", B <= 10, "Top 10 ! Tout le monde parle de toi." },
-		{ "n1", B == 1, "NUMÉRO 1 AU HOT 100 !" },
-		{ "a1", BA == 1, "Ton album est n°1 du Top 200 !" },
+		{ "n1", B == 1, "NUMÉRO 1 AU BLOXBOARD HOT 100 !" },
+		{ "a1", BA == 1, "Ton album est n°1 du Bloxboard 200 !" },
+		{ "art1", (S.bestArt or 1e9) == 1, "Tu es l'artiste n°1 du Bloxboard Artist 100 !" },
 		{ "f10k", FF >= 1e4, "10 000 fans !" },
 		{ "f100k", FF >= 1e5, "100 000 fans !" },
 		{ "f1m", FF >= 1e6, "Un million de fans !" },
@@ -691,25 +719,201 @@ function Engine.nextWeek(S)
 			table.insert(msgs, c[3])
 		end
 	end
-	S.last = { week = W, streams = str, money = S.money - m0, fans = fans(S) - F0 }
+	-- certifications
+	local certs = {}
+	for _, s in S.songs do
+		if s.out then
+			local label, kind = D.cert(s.tot or 0, false)
+			s.cert = label
+			if kind and kind ~= s.ck then
+				s.ck = kind
+				table.insert(certs, string.format("« %s » : %s", s.t, label))
+			end
+		end
+	end
+	for _, a in S.albums do
+		local label, kind = D.cert(a.tot or 0, true)
+		a.cert = label
+		if kind and kind ~= a.ck then
+			a.ck = kind
+			table.insert(certs, string.format("%s « %s » : %s", a.ty, a.t, label))
+		end
+	end
+	for _, c in certs do
+		table.insert(msgs, "Certification ! " .. c)
+	end
+
+	-- mouvements de tes titres au Hot 100
+	local moves = {}
+	for _, r in C.mine do
+		if r.pos <= 100 and #moves < 5 then
+			table.insert(moves, { t = r.t, pos = r.pos, prev = r.o.lp0 })
+		end
+	end
+	S.last = { week = W, streams = str, money = S.money - m0, fans = fans(S) - F0, certs = certs, moves = moves }
 	table.insert(S.hist, math.round(str))
 	if #S.hist > 24 then
 		table.remove(S.hist, 1)
 	end
+	local ml = 0
+	for i = math.max(1, #S.hist - 3), #S.hist do
+		ml += S.hist[i]
+	end
+	S.ml = math.round(ml * 0.6)
+	Engine.weeklyMedia(S, C, W, certs)
 	S.log = (#msgs > 0) and msgs or { "Semaine calme." }
 	S.week += 1
 
-	if #S.songs > 80 then
-		local keep = inAlbums(S)
-		local n, out = #S.songs, {}
+	-- On ne garde que les 60 singles sortis les plus récents (hors albums et hors classement).
+	local keep = inAlbums(S)
+	local old = {}
+	for i, s in S.songs do
+		if s.out and not keep[s.id] and s.lp == nil then
+			table.insert(old, i)
+		end
+	end
+	if #old > 60 then
+		local drop = {}
+		for j = 1, #old - 60 do
+			drop[old[j]] = true
+		end
+		local out = {}
 		for i, s in S.songs do
-			if not s.out or keep[s.id] or i > n - 80 then
+			if not drop[i] then
 				table.insert(out, s)
 			end
 		end
 		S.songs = out
 	end
 	return C
+end
+
+---------------------------------------------------------------- médias : actus, réseau social, critiques
+local OUTLETS = { "Pitchblox", "Sonar Mag", "RollingBlox", "Le Son du Jour", "Groove Hebdo", "Booth Review" }
+local QUOTES = {
+	{ 85, { "Un classique instantané.", "Le meilleur titre de l'année, sans débat.", "Une claque du début à la fin." } },
+	{ 70, { "Solide, efficace, taillé pour les playlists.", "On le remet en boucle sans se lasser.", "Une vraie montée en puissance." } },
+	{ 55, { "Correct, mais il manque une étincelle.", "Quelques bonnes idées noyées dans le reste.", "Agréable sans être marquant." } },
+	{ 0, { "Un faux pas.", "On attendait beaucoup mieux.", "Brouillon et sans direction." } },
+}
+local FANS = {
+	"lilou.wav", "maxdu93", "sarah_beats", "kenji.mp3", "noahfm", "ines_vibes", "tom_drill", "ambre.rnb",
+	"yanis.prod", "clara_pop", "djibril.afro", "zoe.synth", "leo_charts", "maya.stan", "bloxboard_fr",
+}
+local FAN_LINES = {
+	"« {t} » de {a} tourne en boucle depuis ce matin 🔥",
+	"Qui d'autre a « {t} » de {a} dans la tête ?? 😭",
+	"{a} a encore frappé avec « {t} »… le refrain est illégal",
+	"« {t} » c'est la bande-son de mon été, merci {a} 🙏",
+	"Je viens de découvrir {a} avec « {t} », pourquoi personne ne m'a prévenu ?",
+}
+local function fill(line, t, a)
+	return (string.gsub(line, "{(%a)}", function(k)
+		return k == "t" and t or a
+	end))
+end
+function Engine.score(sc)
+	return (string.gsub(string.format("%.1f", sc), "%.", ","))
+end
+local function handle(name)
+	return "@" .. string.lower((string.gsub(name, "[^%w]", "")))
+end
+local function post(S, u, name, text, likes, verified, me)
+	table.insert(S.feed, 1, { u = u, n = name, t = text, l = math.round(likes), w = S.week, v = verified == true, me = me == true })
+end
+
+function Engine.review(s)
+	local sc = math.clamp(s.q * 0.9 + rnd(-10, 12), 15, 100)
+	local quotes = QUOTES[#QUOTES][2]
+	for _, b in QUOTES do
+		if sc >= b[1] then
+			quotes = b[2]
+			break
+		end
+	end
+	return { sc = math.round(sc) / 10, o = pick(OUTLETS), q = pick(quotes) }
+end
+
+function Engine.weeklyMedia(S, C, W, certs)
+	local news = {}
+	local function add(k, t)
+		table.insert(news, { w = W, k = k, t = t })
+	end
+	local n1 = C.hot[1]
+	if n1 then
+		if (n1.o.n1 or 0) > 1 then
+			add("n1", string.format("« %s » de %s reste n°1 du Hot 100 pour la %de semaine.", n1.t, n1.a, n1.o.n1))
+		else
+			add("n1", string.format("« %s » de %s prend la tête du Hot 100.", n1.t, n1.a))
+		end
+	end
+	local debut, gain, gainV = nil, nil, 0
+	for _, r in C.hot do
+		if r.o.lp0 == nil and (r.o.wk or 0) == 1 and not debut then
+			debut = r
+		end
+		if r.o.lp0 and r.o.lp0 - r.pos > gainV then
+			gain, gainV = r, r.o.lp0 - r.pos
+		end
+	end
+	if debut then
+		add("debut", string.format("Plus gros démarrage : « %s » de %s entre n°%d.", debut.t, debut.a, debut.pos))
+	end
+	if gain and gainV >= 5 then
+		add("gain", string.format("Plus forte progression : « %s » de %s gagne %d places (n°%d).", gain.t, gain.a, gainV, gain.pos))
+	end
+	local a1 = C.alb[1]
+	if a1 then
+		add("alb", string.format("« %s » de %s en tête du Bloxboard 200 avec %s ventes.", a1.t, a1.a, D.fmt(a1.v)))
+	end
+	local ar1 = C.art[1]
+	if ar1 then
+		add("art", string.format("%s est l'artiste n°1 du Bloxboard Artist 100.", ar1.t))
+	end
+	local mine = C.mine[1]
+	if mine and mine.pos <= 100 then
+		add("me", string.format("%s place « %s » au n°%d du Hot 100.", S.artist, mine.t, mine.pos))
+	end
+	for _, c in certs do
+		add("cert", S.artist .. " certifié — " .. c .. ".")
+	end
+	for i = #news, 1, -1 do
+		table.insert(S.news, 1, news[i])
+	end
+	while #S.news > 40 do
+		table.remove(S.news)
+	end
+
+	-- réseau social « Pulse »
+	local F = fans(S)
+	local me = handle(S.artist)
+	for _, s in S.songs do
+		if s.out and s.rel == W and s.single then
+			local u = pick(FANS)
+			post(S, "@" .. u, u, fill(pick(FAN_LINES), s.t, me), 20 + F * rnd(0.002, 0.01), false, true)
+			if s.cr then
+				post(S, handle(s.cr.o), s.cr.o, string.format("« %s » de %s : %s/10. %s", s.t, S.artist, Engine.score(s.cr.sc), s.cr.q), 50 + F * 0.003, true, true)
+			end
+		end
+	end
+	if mine and mine.pos <= 10 then
+		post(S, "@bloxboard", "Bloxboard", string.format("%s est dans le top 10 du Hot 100 avec « %s » (n°%d) 📈", me, mine.t, mine.pos), 500 + F * 0.01, true, true)
+	end
+	for _, c in certs do
+		post(S, "@bloxboard", "Bloxboard", "💿 " .. S.artist .. " : " .. c, 300 + F * 0.008, true, true)
+	end
+	if n1 and not n1.me and RNG:NextNumber() < 0.6 then
+		post(S, handle(n1.a), n1.a, pick({ "Merci pour le n°1 ❤️ On ne s'arrête pas là.", "N°1 cette semaine. Vous êtes incroyables 🙏", "Je n'ai pas de mots. Merci. 🏆" }), 4000 * rnd(1, 4), true, false)
+	end
+	if RNG:NextNumber() < 0.5 then
+		local a = wpick(S.arts, function(x)
+			return x.p
+		end)
+		post(S, handle(a.n), a.n, pick({ "Nouveau son vendredi 👀", "Studio toute la nuit. Ça arrive bientôt.", "Tournée annoncée, les places partent vite 🎟️", "Qui veut un feat ? 😏" }), a.p * a.p * rnd(2, 6), a.p > 60, false)
+	end
+	while #S.feed > 30 do
+		table.remove(S.feed)
+	end
 end
 
 ---------------------------------------------------------------- actions
@@ -776,6 +980,15 @@ function Engine.record(S, d, accs)
 			return "Cet artiste n'est plus disponible pour un featuring.", false
 		end
 	end
+	local drafts = 0
+	for _, s in S.songs do
+		if not s.out then
+			drafts += 1
+		end
+	end
+	if drafts >= D.MAX_DRAFTS then
+		return "Trop de sons en attente (" .. D.MAX_DRAFTS .. "). Sors-en quelques-uns d'abord.", false
+	end
 	local featP = f and f.p or nil
 	local c = D.cost(d, featP)
 	if S.money < c then
@@ -797,6 +1010,7 @@ function Engine.record(S, d, accs)
 	table.insert(S.songs, {
 		id = "m" .. uid(), t = d.t, genre = d.g, th = d.th, q = q, out = false, single = true,
 		feat = f and f.n or nil, fp = f and f.p or 0, fr = f and f.r or nil, tot = 0, w = 0, wk = 0,
+		ex = d.ex == true,
 	})
 	return string.format("« %s » enregistré. Qualité %d/100.", d.t, q), true
 end
@@ -808,6 +1022,8 @@ local function releaseSong(S, s, single)
 	s.w = 0
 	s.tot = 0
 	s.vir = single and s.q >= 75 and RNG:NextNumber() < (s.q - 70) / 100
+	s.cr = s.cr or Engine.review(s)
+	S.hype = math.clamp(S.hype + (s.cr.sc - 6) * 2, 0, 100)
 end
 
 function Engine.release(S, id)
@@ -938,36 +1154,53 @@ function Engine.snapshot(S, C)
 		table.insert(songs, {
 			id = s.id, t = s.t, genre = s.genre, th = s.th, q = s.q, out = s.out == true, single = s.single == true,
 			feat = s.feat, rel = s.rel, pp = s.pp, wk = s.wk or 0, tot = s.tot or 0, inAlb = inAlb[s.id] == true,
+			w = s.out and (s.w or 0) or 0, lp = s.lp, cert = s.cert, ex = s.ex == true,
+			cr = s.cr and { sc = s.cr.sc, o = s.cr.o, q = s.cr.q } or nil,
 		})
 	end
 	local albums = {}
 	for _, a in S.albums do
-		table.insert(albums, { id = a.id, t = a.t, ty = a.ty, n = #a.tr, q = a.q, rel = a.rel, pp = a.pp, tot = a.tot or 0 })
+		table.insert(albums, {
+			id = a.id, t = a.t, ty = a.ty, n = #a.tr, q = a.q, rel = a.rel, pp = a.pp, tot = a.tot or 0,
+			lp = a.lp, cert = a.cert, u = a.u or 0, wk = a.wk or 0,
+		})
 	end
 	local merch = {}
 	for _, it in merchItems(S) do
 		local m = S.merch[it.k] or { st = 0, so = 0 }
-		table.insert(merch, { k = it.k, n = it.n, c = it.c, p = it.p, st = m.st, so = m.so or 0 })
+		table.insert(merch, { k = it.k, n = it.n, c = it.c, p = it.p, st = m.st, so = m.so or 0, alb = it.alb ~= nil })
 	end
 	local feats = {}
 	for _, a in Engine.featA(S) do
-		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p) })
+		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p), r = a.r })
 	end
 	local best = C and C.mine[1]
+	local mineArt = C and C.mineArt
 	return {
 		artist = S.artist, genre = S.genre, home = S.home, week = S.week, money = S.money,
 		fans = fans(S), fansR = S.fansR, hype = S.hype, energy = S.energy, skill = S.skill,
 		songs = songs, albums = albums, merch = merch, feats = feats,
 		label = S.label, offers = S.offers, tour = S.tour, tours = S.tours, awards = S.awards,
-		last = S.last, hist = S.hist, log = S.log, best = S.best, bestA = S.bestA,
+		last = S.last, hist = S.hist, log = S.log, best = S.best, bestA = S.bestA, bestArt = S.bestArt,
 		cer = (S.cer and not S.cer.seen) and S.cer or nil,
-		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0 } or nil,
-		breakCost = Engine.breakCost(S),
+		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0, prev = best.o.lp0 } or nil,
+		artRank = mineArt and mineArt.pos or nil,
+		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed,
+		drafts = (function()
+			local n = 0
+			for _, s in S.songs do
+				if not s.out then
+					n += 1
+				end
+			end
+			return n
+		end)(),
 	}
 end
 
 local CT = {
-	hot = "Hot 100", alb = "Top 200 albums", reg = "Régions", str = "Streaming", sal = "Ventes", rad = "Radio", ye = "Fin d'année",
+	hot = "Hot 100", alb = "Bloxboard 200", art = "Artist 100", reg = "Global", str = "Streaming",
+	sal = "Ventes", rad = "Radio", ye = "Fin d'année",
 }
 local function mv(r)
 	local o = r.o
@@ -975,7 +1208,7 @@ local function mv(r)
 		if (o.wk or 0) > 1 then
 			return "RE", "gold"
 		end
-		return "NEW", "up"
+		return "NEW", "new"
 	elseif o.lp0 > r.pos then
 		return "▲" .. (o.lp0 - r.pos), "up"
 	elseif o.lp0 < r.pos then
@@ -988,7 +1221,11 @@ local function row(r, p, withMove, right)
 	if withMove then
 		m, mc = mv(r)
 	end
-	return { p = p, m = m, mc = mc, t = r.t, a = r.a, r = right, me = r.me == true }
+	return {
+		p = p, m = m, mc = mc, t = r.t, a = r.a, r = right, me = r.me == true,
+		pk = withMove and (r.o.pp or r.pos) or nil, wk = withMove and math.max(1, r.o.wk or 1) or nil,
+		lw = withMove and r.o.lp0 or nil,
+	}
 end
 
 function Engine.chartView(S, C, tab, sub)
@@ -997,7 +1234,7 @@ function Engine.chartView(S, C, tab, sub)
 	local rows, subs, title, note, mine = {}, {}, CT[tab], "Semaine " .. math.max(1, lw), ""
 	if tab == "hot" then
 		for _, r in C.hot do
-			table.insert(rows, row(r, r.pos, true, string.format("pic %d\n%d sem.", r.o.pp or r.pos, math.max(1, r.o.wk or 1))))
+			table.insert(rows, row(r, r.pos, true, D.fmt(r.o.pts or 0) .. " pts"))
 		end
 		note ..= " · streams, ventes et radio combinés"
 		local o = {}
@@ -1007,11 +1244,11 @@ function Engine.chartView(S, C, tab, sub)
 			end
 		end
 		if #o > 0 then
-			mine = "Hors Hot 100 : " .. table.concat(o, ", ")
+			mine = "Hors classement : " .. table.concat(o, ", ")
 		end
 	elseif tab == "alb" then
 		for _, r in C.alb do
-			table.insert(rows, row(r, r.pos, true, string.format("%s ventes\n%d sem.", D.fmt(r.v), math.max(1, r.o.wk or 1))))
+			table.insert(rows, row(r, r.pos, true, D.fmt(r.v) .. " ventes"))
 		end
 		note ..= " · ventes équivalentes album"
 		local o = {}
@@ -1021,20 +1258,29 @@ function Engine.chartView(S, C, tab, sub)
 			end
 		end
 		if #o > 0 then
-			mine = "Hors Top 200 : " .. table.concat(o, ", ")
+			mine = "Hors classement : " .. table.concat(o, ", ")
+		end
+	elseif tab == "art" then
+		for _, r in C.art do
+			table.insert(rows, row(r, r.pos, true, D.fmt(r.v) .. " pts"))
+		end
+		note ..= " · tous les titres de chaque artiste"
+		local me = C.mineArt
+		if me and me.pos > 100 then
+			mine = string.format("%s : n°%d", S.artist, me.pos)
 		end
 	elseif tab == "reg" then
 		sub = RN[sub] and sub or S.home
 		for _, k in RK do
 			table.insert(subs, { k = k, l = RN[k] })
 		end
-		title = "Top 20 " .. RN[sub]
+		title = "Global · " .. RN[sub]
 		for _, r in C.reg[sub] do
 			table.insert(rows, row(r, r.rp, false, D.fmt(r.val) .. " pts"))
 		end
 	elseif tab == "str" or tab == "sal" or tab == "rad" then
-		local unit = ({ str = "streams", sal = "ventes", rad = "auditeurs radio" })[tab]
-		title ..= " Top 25"
+		local unit = ({ str = "streams", sal = "ventes", rad = "auditeurs" })[tab]
+		title ..= " · Top 25"
 		for _, r in C[tab] do
 			table.insert(rows, row(r, r.rp, false, D.fmt(r.val) .. " " .. unit))
 		end
@@ -1068,7 +1314,7 @@ function Engine.chartView(S, C, tab, sub)
 		end
 	end
 	if lw < 1 and tab ~= "ye" then
-		note = "Passe une semaine : les charts se mettent à jour chaque semaine."
+		note = "Passe une semaine : le Bloxboard se met à jour chaque semaine."
 	end
 	return { tab = tab, sub = sub, subs = subs, title = title, note = note, mine = mine, rows = rows }
 end

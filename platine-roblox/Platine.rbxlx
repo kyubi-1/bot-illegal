@@ -61,6 +61,39 @@ Data.MERCH = {
 	{ k = "post", n = "Poster", c = 2, p = 12, r = 0.0015 },
 }
 
+-- Emoji des thèmes (assistant du studio)
+Data.THEME_ICON = {
+	Ambition = "🚀", Rupture = "💔", ["La nuit"] = "🌙", Quartier = "🏙️", ["Fête"] = "🎉",
+	Famille = "🏡", Argent = "💸", Amour = "❤️",
+}
+Data.GENRE_ICON = { Rap = "🎤", Drill = "🥶", ["R&B"] = "🎷", Pop = "✨", Afro = "🌍", ["Électro"] = "🎛️" }
+Data.MAX_DRAFTS = 30
+
+-- Certifications : seuils en streams cumulés (singles) ; les albums en ventes, divisés par 10.
+Data.CERT_GOLD, Data.CERT_PLAT, Data.CERT_DIA = 250e3, 1e6, 10e6
+function Data.cert(units, album)
+	local k = album and 0.1 or 1
+	if units >= Data.CERT_DIA * k then
+		local n = math.floor(units / (Data.CERT_DIA * k))
+		return n > 1 and (n .. "× Diamant") or "Diamant", "dia"
+	elseif units >= Data.CERT_PLAT * k then
+		local n = math.floor(units / (Data.CERT_PLAT * k))
+		return n > 1 and (n .. "× Platine") or "Platine", "plat"
+	elseif units >= Data.CERT_GOLD * k then
+		return "Or", "gold"
+	end
+	return nil, nil
+end
+
+-- Teinte stable tirée d'un texte (pochettes générées)
+function Data.hue(s)
+	local h = 0
+	for i = 1, #s do
+		h = (h * 31 + string.byte(s, i)) % 1000003
+	end
+	return (h % 360) / 360
+end
+
 ---------------------------------------------------------------- formules
 function Data.year(w)
 	return math.ceil(w / 52)
@@ -307,6 +340,7 @@ function Engine.new(name, genre, home)
 		hype = 10, energy = 100, skill = 20, songs = {}, albums = {}, arts = arts, ns = {}, na = {},
 		offers = {}, tours = {}, merch = {}, awards = {}, years = {}, ye = { y = 1, s = {}, a = {} },
 		hist = {}, log = { "Bienvenue ! Enregistre ton premier son au studio." }, ach = {},
+		meArt = {}, news = {}, feed = {}, ml = 0,
 	}
 	for _ = 1, 170 do
 		table.insert(S.ns, npcSong(S, math.floor(rnd(0, 22))))
@@ -323,9 +357,10 @@ function Engine.fix(S)
 	for _, k in { "songs", "albums", "arts", "ns", "na", "offers", "tours", "awards", "hist", "log" } do
 		S[k] = S[k] or {}
 	end
-	for _, k in { "merch", "years", "ach" } do
+	for _, k in { "merch", "years", "ach", "meArt", "news", "feed" } do
 		S[k] = S[k] or {}
 	end
+	S.ml = S.ml or 0
 	S.ye = S.ye or { y = 1, s = {}, a = {} }
 	S.ye.s = S.ye.s or {}
 	S.ye.a = S.ye.a or {}
@@ -384,31 +419,54 @@ function Engine.charts(S, weekly)
 		r.pos = i
 	end
 
+	-- Artist 100 : points cumulés de tous les titres de chaque artiste
+	local artById = {}
+	for _, a in S.arts do
+		artById[a.id] = a
+	end
+	local byA, ar = {}, {}
+	for _, r in so do
+		local key = r.me and "__me" or r.o.ai
+		local e = byA[key]
+		if not e then
+			local obj = r.me and S.meArt or artById[r.o.ai] or {}
+			e = { o = obj, t = r.a, a = "", me = r.me, v = 0, g = r.g }
+			byA[key] = e
+			table.insert(ar, e)
+		end
+		e.v += r.o.pts or 0
+		if e.a == "" then
+			e.a = "Titre phare : " .. r.t
+		end
+	end
+	sortBy(ar, function(r)
+		return r.v
+	end)
+	for i, r in ar do
+		r.pos = i
+	end
+
 	if weekly then
-		for i, r in so do
-			local o = r.o
-			o.lp0 = o.lp
-			o.lp = (i <= 100) and i or nil
-			if o.lp then
-				o.wk = (o.wk or 0) + 1
-				o.pp = math.min(o.pp or 999, i)
-				if r.me then
-					S.best = math.min(S.best or 999, i)
+		local function track(list, limit, bestKey)
+			for i, r in list do
+				local o = r.o
+				o.lp0 = o.lp
+				o.lp = (i <= limit) and i or nil
+				if o.lp then
+					o.wk = (o.wk or 0) + 1
+					o.pp = math.min(o.pp or 999, i)
+					if i == 1 then
+						o.n1 = (o.n1 or 0) + 1
+					end
+					if r.me then
+						S[bestKey] = math.min(S[bestKey] or 999, i)
+					end
 				end
 			end
 		end
-		for i, r in al do
-			local o = r.o
-			o.lp0 = o.lp
-			o.lp = (i <= 200) and i or nil
-			if o.lp then
-				o.wk = (o.wk or 0) + 1
-				o.pp = math.min(o.pp or 999, i)
-				if r.me then
-					S.bestA = math.min(S.bestA or 999, i)
-				end
-			end
-		end
+		track(so, 100, "best")
+		track(al, 200, "bestA")
+		track(ar, 100, "bestArt")
 	end
 
 	local reg = {}
@@ -436,6 +494,8 @@ function Engine.charts(S, weekly)
 		mineA = filter(al, function(r)
 			return r.me
 		end),
+		art = slice(ar, 100),
+		mineArt = byA["__me"],
 	}
 end
 
@@ -681,9 +741,9 @@ function Engine.nextWeek(S)
 		local deep = s.single and 1 or 0.35
 		local fm = ((s.fp or 0) > 0) and (1 + s.fp / 150) or 1
 		s.w = (s.q / 100) ^ 1.3 * (3 * F ^ 0.9 + 4000) * (0.6 + S.hype / 60) * decay * vir * deep * fm
-			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * rnd(0.88, 1.12)
+			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * (s.ex and 1.06 or 1) * rnd(0.88, 1.12)
 		s.s = s.w / 500 * (1 + S.hype / 100)
-		s.ra = s.w * (lab and lab.radio or 0.15) * rnd(0.8, 1.2)
+		s.ra = s.w * (lab and lab.radio or 0.15) * (s.ex and 0.5 or 1) * rnd(0.8, 1.2)
 		s.pts = s.w + s.s * 80 + s.ra * 0.3
 		s.tot = (s.tot or 0) + s.w
 		str += s.w
@@ -811,22 +871,23 @@ function Engine.nextWeek(S)
 	local best = C.mine[1]
 	if best then
 		if best.pos <= 100 then
-			table.insert(msgs, 1, string.format("« %s » est n°%d au Hot 100.", best.t, best.pos))
+			table.insert(msgs, 1, string.format("« %s » est n°%d au Bloxboard Hot 100.", best.t, best.pos))
 		else
-			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Hot 100.", best.t))
+			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Bloxboard Hot 100.", best.t))
 		end
 	end
 	local bestA = C.mineA[1]
 	if bestA and bestA.pos <= 200 then
-		table.insert(msgs, string.format("« %s » est n°%d au Top 200 albums.", bestA.t, bestA.pos))
+		table.insert(msgs, string.format("« %s » est n°%d au Bloxboard 200.", bestA.t, bestA.pos))
 	end
 	local B, BA, FF = S.best or 1e9, S.bestA or 1e9, fans(S)
 	for _, c in {
-		{ "t100", B <= 100, "Première entrée au Hot 100 !" },
-		{ "t40", B <= 40, "Top 40 du Hot 100 !" },
+		{ "t100", B <= 100, "Première entrée au Bloxboard Hot 100 !" },
+		{ "t40", B <= 40, "Top 40 du Bloxboard Hot 100 !" },
 		{ "t10", B <= 10, "Top 10 ! Tout le monde parle de toi." },
-		{ "n1", B == 1, "NUMÉRO 1 AU HOT 100 !" },
-		{ "a1", BA == 1, "Ton album est n°1 du Top 200 !" },
+		{ "n1", B == 1, "NUMÉRO 1 AU BLOXBOARD HOT 100 !" },
+		{ "a1", BA == 1, "Ton album est n°1 du Bloxboard 200 !" },
+		{ "art1", (S.bestArt or 1e9) == 1, "Tu es l'artiste n°1 du Bloxboard Artist 100 !" },
 		{ "f10k", FF >= 1e4, "10 000 fans !" },
 		{ "f100k", FF >= 1e5, "100 000 fans !" },
 		{ "f1m", FF >= 1e6, "Un million de fans !" },
@@ -836,25 +897,201 @@ function Engine.nextWeek(S)
 			table.insert(msgs, c[3])
 		end
 	end
-	S.last = { week = W, streams = str, money = S.money - m0, fans = fans(S) - F0 }
+	-- certifications
+	local certs = {}
+	for _, s in S.songs do
+		if s.out then
+			local label, kind = D.cert(s.tot or 0, false)
+			s.cert = label
+			if kind and kind ~= s.ck then
+				s.ck = kind
+				table.insert(certs, string.format("« %s » : %s", s.t, label))
+			end
+		end
+	end
+	for _, a in S.albums do
+		local label, kind = D.cert(a.tot or 0, true)
+		a.cert = label
+		if kind and kind ~= a.ck then
+			a.ck = kind
+			table.insert(certs, string.format("%s « %s » : %s", a.ty, a.t, label))
+		end
+	end
+	for _, c in certs do
+		table.insert(msgs, "Certification ! " .. c)
+	end
+
+	-- mouvements de tes titres au Hot 100
+	local moves = {}
+	for _, r in C.mine do
+		if r.pos <= 100 and #moves < 5 then
+			table.insert(moves, { t = r.t, pos = r.pos, prev = r.o.lp0 })
+		end
+	end
+	S.last = { week = W, streams = str, money = S.money - m0, fans = fans(S) - F0, certs = certs, moves = moves }
 	table.insert(S.hist, math.round(str))
 	if #S.hist > 24 then
 		table.remove(S.hist, 1)
 	end
+	local ml = 0
+	for i = math.max(1, #S.hist - 3), #S.hist do
+		ml += S.hist[i]
+	end
+	S.ml = math.round(ml * 0.6)
+	Engine.weeklyMedia(S, C, W, certs)
 	S.log = (#msgs > 0) and msgs or { "Semaine calme." }
 	S.week += 1
 
-	if #S.songs > 80 then
-		local keep = inAlbums(S)
-		local n, out = #S.songs, {}
+	-- On ne garde que les 60 singles sortis les plus récents (hors albums et hors classement).
+	local keep = inAlbums(S)
+	local old = {}
+	for i, s in S.songs do
+		if s.out and not keep[s.id] and s.lp == nil then
+			table.insert(old, i)
+		end
+	end
+	if #old > 60 then
+		local drop = {}
+		for j = 1, #old - 60 do
+			drop[old[j]] = true
+		end
+		local out = {}
 		for i, s in S.songs do
-			if not s.out or keep[s.id] or i > n - 80 then
+			if not drop[i] then
 				table.insert(out, s)
 			end
 		end
 		S.songs = out
 	end
 	return C
+end
+
+---------------------------------------------------------------- médias : actus, réseau social, critiques
+local OUTLETS = { "Pitchblox", "Sonar Mag", "RollingBlox", "Le Son du Jour", "Groove Hebdo", "Booth Review" }
+local QUOTES = {
+	{ 85, { "Un classique instantané.", "Le meilleur titre de l'année, sans débat.", "Une claque du début à la fin." } },
+	{ 70, { "Solide, efficace, taillé pour les playlists.", "On le remet en boucle sans se lasser.", "Une vraie montée en puissance." } },
+	{ 55, { "Correct, mais il manque une étincelle.", "Quelques bonnes idées noyées dans le reste.", "Agréable sans être marquant." } },
+	{ 0, { "Un faux pas.", "On attendait beaucoup mieux.", "Brouillon et sans direction." } },
+}
+local FANS = {
+	"lilou.wav", "maxdu93", "sarah_beats", "kenji.mp3", "noahfm", "ines_vibes", "tom_drill", "ambre.rnb",
+	"yanis.prod", "clara_pop", "djibril.afro", "zoe.synth", "leo_charts", "maya.stan", "bloxboard_fr",
+}
+local FAN_LINES = {
+	"« {t} » de {a} tourne en boucle depuis ce matin 🔥",
+	"Qui d'autre a « {t} » de {a} dans la tête ?? 😭",
+	"{a} a encore frappé avec « {t} »… le refrain est illégal",
+	"« {t} » c'est la bande-son de mon été, merci {a} 🙏",
+	"Je viens de découvrir {a} avec « {t} », pourquoi personne ne m'a prévenu ?",
+}
+local function fill(line, t, a)
+	return (string.gsub(line, "{(%a)}", function(k)
+		return k == "t" and t or a
+	end))
+end
+function Engine.score(sc)
+	return (string.gsub(string.format("%.1f", sc), "%.", ","))
+end
+local function handle(name)
+	return "@" .. string.lower((string.gsub(name, "[^%w]", "")))
+end
+local function post(S, u, name, text, likes, verified, me)
+	table.insert(S.feed, 1, { u = u, n = name, t = text, l = math.round(likes), w = S.week, v = verified == true, me = me == true })
+end
+
+function Engine.review(s)
+	local sc = math.clamp(s.q * 0.9 + rnd(-10, 12), 15, 100)
+	local quotes = QUOTES[#QUOTES][2]
+	for _, b in QUOTES do
+		if sc >= b[1] then
+			quotes = b[2]
+			break
+		end
+	end
+	return { sc = math.round(sc) / 10, o = pick(OUTLETS), q = pick(quotes) }
+end
+
+function Engine.weeklyMedia(S, C, W, certs)
+	local news = {}
+	local function add(k, t)
+		table.insert(news, { w = W, k = k, t = t })
+	end
+	local n1 = C.hot[1]
+	if n1 then
+		if (n1.o.n1 or 0) > 1 then
+			add("n1", string.format("« %s » de %s reste n°1 du Hot 100 pour la %de semaine.", n1.t, n1.a, n1.o.n1))
+		else
+			add("n1", string.format("« %s » de %s prend la tête du Hot 100.", n1.t, n1.a))
+		end
+	end
+	local debut, gain, gainV = nil, nil, 0
+	for _, r in C.hot do
+		if r.o.lp0 == nil and (r.o.wk or 0) == 1 and not debut then
+			debut = r
+		end
+		if r.o.lp0 and r.o.lp0 - r.pos > gainV then
+			gain, gainV = r, r.o.lp0 - r.pos
+		end
+	end
+	if debut then
+		add("debut", string.format("Plus gros démarrage : « %s » de %s entre n°%d.", debut.t, debut.a, debut.pos))
+	end
+	if gain and gainV >= 5 then
+		add("gain", string.format("Plus forte progression : « %s » de %s gagne %d places (n°%d).", gain.t, gain.a, gainV, gain.pos))
+	end
+	local a1 = C.alb[1]
+	if a1 then
+		add("alb", string.format("« %s » de %s en tête du Bloxboard 200 avec %s ventes.", a1.t, a1.a, D.fmt(a1.v)))
+	end
+	local ar1 = C.art[1]
+	if ar1 then
+		add("art", string.format("%s est l'artiste n°1 du Bloxboard Artist 100.", ar1.t))
+	end
+	local mine = C.mine[1]
+	if mine and mine.pos <= 100 then
+		add("me", string.format("%s place « %s » au n°%d du Hot 100.", S.artist, mine.t, mine.pos))
+	end
+	for _, c in certs do
+		add("cert", S.artist .. " certifié — " .. c .. ".")
+	end
+	for i = #news, 1, -1 do
+		table.insert(S.news, 1, news[i])
+	end
+	while #S.news > 40 do
+		table.remove(S.news)
+	end
+
+	-- réseau social « Pulse »
+	local F = fans(S)
+	local me = handle(S.artist)
+	for _, s in S.songs do
+		if s.out and s.rel == W and s.single then
+			local u = pick(FANS)
+			post(S, "@" .. u, u, fill(pick(FAN_LINES), s.t, me), 20 + F * rnd(0.002, 0.01), false, true)
+			if s.cr then
+				post(S, handle(s.cr.o), s.cr.o, string.format("« %s » de %s : %s/10. %s", s.t, S.artist, Engine.score(s.cr.sc), s.cr.q), 50 + F * 0.003, true, true)
+			end
+		end
+	end
+	if mine and mine.pos <= 10 then
+		post(S, "@bloxboard", "Bloxboard", string.format("%s est dans le top 10 du Hot 100 avec « %s » (n°%d) 📈", me, mine.t, mine.pos), 500 + F * 0.01, true, true)
+	end
+	for _, c in certs do
+		post(S, "@bloxboard", "Bloxboard", "💿 " .. S.artist .. " : " .. c, 300 + F * 0.008, true, true)
+	end
+	if n1 and not n1.me and RNG:NextNumber() < 0.6 then
+		post(S, handle(n1.a), n1.a, pick({ "Merci pour le n°1 ❤️ On ne s'arrête pas là.", "N°1 cette semaine. Vous êtes incroyables 🙏", "Je n'ai pas de mots. Merci. 🏆" }), 4000 * rnd(1, 4), true, false)
+	end
+	if RNG:NextNumber() < 0.5 then
+		local a = wpick(S.arts, function(x)
+			return x.p
+		end)
+		post(S, handle(a.n), a.n, pick({ "Nouveau son vendredi 👀", "Studio toute la nuit. Ça arrive bientôt.", "Tournée annoncée, les places partent vite 🎟️", "Qui veut un feat ? 😏" }), a.p * a.p * rnd(2, 6), a.p > 60, false)
+	end
+	while #S.feed > 30 do
+		table.remove(S.feed)
+	end
 end
 
 ---------------------------------------------------------------- actions
@@ -921,6 +1158,15 @@ function Engine.record(S, d, accs)
 			return "Cet artiste n'est plus disponible pour un featuring.", false
 		end
 	end
+	local drafts = 0
+	for _, s in S.songs do
+		if not s.out then
+			drafts += 1
+		end
+	end
+	if drafts >= D.MAX_DRAFTS then
+		return "Trop de sons en attente (" .. D.MAX_DRAFTS .. "). Sors-en quelques-uns d'abord.", false
+	end
 	local featP = f and f.p or nil
 	local c = D.cost(d, featP)
 	if S.money < c then
@@ -942,6 +1188,7 @@ function Engine.record(S, d, accs)
 	table.insert(S.songs, {
 		id = "m" .. uid(), t = d.t, genre = d.g, th = d.th, q = q, out = false, single = true,
 		feat = f and f.n or nil, fp = f and f.p or 0, fr = f and f.r or nil, tot = 0, w = 0, wk = 0,
+		ex = d.ex == true,
 	})
 	return string.format("« %s » enregistré. Qualité %d/100.", d.t, q), true
 end
@@ -953,6 +1200,8 @@ local function releaseSong(S, s, single)
 	s.w = 0
 	s.tot = 0
 	s.vir = single and s.q >= 75 and RNG:NextNumber() < (s.q - 70) / 100
+	s.cr = s.cr or Engine.review(s)
+	S.hype = math.clamp(S.hype + (s.cr.sc - 6) * 2, 0, 100)
 end
 
 function Engine.release(S, id)
@@ -1083,36 +1332,53 @@ function Engine.snapshot(S, C)
 		table.insert(songs, {
 			id = s.id, t = s.t, genre = s.genre, th = s.th, q = s.q, out = s.out == true, single = s.single == true,
 			feat = s.feat, rel = s.rel, pp = s.pp, wk = s.wk or 0, tot = s.tot or 0, inAlb = inAlb[s.id] == true,
+			w = s.out and (s.w or 0) or 0, lp = s.lp, cert = s.cert, ex = s.ex == true,
+			cr = s.cr and { sc = s.cr.sc, o = s.cr.o, q = s.cr.q } or nil,
 		})
 	end
 	local albums = {}
 	for _, a in S.albums do
-		table.insert(albums, { id = a.id, t = a.t, ty = a.ty, n = #a.tr, q = a.q, rel = a.rel, pp = a.pp, tot = a.tot or 0 })
+		table.insert(albums, {
+			id = a.id, t = a.t, ty = a.ty, n = #a.tr, q = a.q, rel = a.rel, pp = a.pp, tot = a.tot or 0,
+			lp = a.lp, cert = a.cert, u = a.u or 0, wk = a.wk or 0,
+		})
 	end
 	local merch = {}
 	for _, it in merchItems(S) do
 		local m = S.merch[it.k] or { st = 0, so = 0 }
-		table.insert(merch, { k = it.k, n = it.n, c = it.c, p = it.p, st = m.st, so = m.so or 0 })
+		table.insert(merch, { k = it.k, n = it.n, c = it.c, p = it.p, st = m.st, so = m.so or 0, alb = it.alb ~= nil })
 	end
 	local feats = {}
 	for _, a in Engine.featA(S) do
-		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p) })
+		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p), r = a.r })
 	end
 	local best = C and C.mine[1]
+	local mineArt = C and C.mineArt
 	return {
 		artist = S.artist, genre = S.genre, home = S.home, week = S.week, money = S.money,
 		fans = fans(S), fansR = S.fansR, hype = S.hype, energy = S.energy, skill = S.skill,
 		songs = songs, albums = albums, merch = merch, feats = feats,
 		label = S.label, offers = S.offers, tour = S.tour, tours = S.tours, awards = S.awards,
-		last = S.last, hist = S.hist, log = S.log, best = S.best, bestA = S.bestA,
+		last = S.last, hist = S.hist, log = S.log, best = S.best, bestA = S.bestA, bestArt = S.bestArt,
 		cer = (S.cer and not S.cer.seen) and S.cer or nil,
-		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0 } or nil,
-		breakCost = Engine.breakCost(S),
+		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0, prev = best.o.lp0 } or nil,
+		artRank = mineArt and mineArt.pos or nil,
+		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed,
+		drafts = (function()
+			local n = 0
+			for _, s in S.songs do
+				if not s.out then
+					n += 1
+				end
+			end
+			return n
+		end)(),
 	}
 end
 
 local CT = {
-	hot = "Hot 100", alb = "Top 200 albums", reg = "Régions", str = "Streaming", sal = "Ventes", rad = "Radio", ye = "Fin d'année",
+	hot = "Hot 100", alb = "Bloxboard 200", art = "Artist 100", reg = "Global", str = "Streaming",
+	sal = "Ventes", rad = "Radio", ye = "Fin d'année",
 }
 local function mv(r)
 	local o = r.o
@@ -1120,7 +1386,7 @@ local function mv(r)
 		if (o.wk or 0) > 1 then
 			return "RE", "gold"
 		end
-		return "NEW", "up"
+		return "NEW", "new"
 	elseif o.lp0 > r.pos then
 		return "▲" .. (o.lp0 - r.pos), "up"
 	elseif o.lp0 < r.pos then
@@ -1133,7 +1399,11 @@ local function row(r, p, withMove, right)
 	if withMove then
 		m, mc = mv(r)
 	end
-	return { p = p, m = m, mc = mc, t = r.t, a = r.a, r = right, me = r.me == true }
+	return {
+		p = p, m = m, mc = mc, t = r.t, a = r.a, r = right, me = r.me == true,
+		pk = withMove and (r.o.pp or r.pos) or nil, wk = withMove and math.max(1, r.o.wk or 1) or nil,
+		lw = withMove and r.o.lp0 or nil,
+	}
 end
 
 function Engine.chartView(S, C, tab, sub)
@@ -1142,7 +1412,7 @@ function Engine.chartView(S, C, tab, sub)
 	local rows, subs, title, note, mine = {}, {}, CT[tab], "Semaine " .. math.max(1, lw), ""
 	if tab == "hot" then
 		for _, r in C.hot do
-			table.insert(rows, row(r, r.pos, true, string.format("pic %d\n%d sem.", r.o.pp or r.pos, math.max(1, r.o.wk or 1))))
+			table.insert(rows, row(r, r.pos, true, D.fmt(r.o.pts or 0) .. " pts"))
 		end
 		note ..= " · streams, ventes et radio combinés"
 		local o = {}
@@ -1152,11 +1422,11 @@ function Engine.chartView(S, C, tab, sub)
 			end
 		end
 		if #o > 0 then
-			mine = "Hors Hot 100 : " .. table.concat(o, ", ")
+			mine = "Hors classement : " .. table.concat(o, ", ")
 		end
 	elseif tab == "alb" then
 		for _, r in C.alb do
-			table.insert(rows, row(r, r.pos, true, string.format("%s ventes\n%d sem.", D.fmt(r.v), math.max(1, r.o.wk or 1))))
+			table.insert(rows, row(r, r.pos, true, D.fmt(r.v) .. " ventes"))
 		end
 		note ..= " · ventes équivalentes album"
 		local o = {}
@@ -1166,20 +1436,29 @@ function Engine.chartView(S, C, tab, sub)
 			end
 		end
 		if #o > 0 then
-			mine = "Hors Top 200 : " .. table.concat(o, ", ")
+			mine = "Hors classement : " .. table.concat(o, ", ")
+		end
+	elseif tab == "art" then
+		for _, r in C.art do
+			table.insert(rows, row(r, r.pos, true, D.fmt(r.v) .. " pts"))
+		end
+		note ..= " · tous les titres de chaque artiste"
+		local me = C.mineArt
+		if me and me.pos > 100 then
+			mine = string.format("%s : n°%d", S.artist, me.pos)
 		end
 	elseif tab == "reg" then
 		sub = RN[sub] and sub or S.home
 		for _, k in RK do
 			table.insert(subs, { k = k, l = RN[k] })
 		end
-		title = "Top 20 " .. RN[sub]
+		title = "Global · " .. RN[sub]
 		for _, r in C.reg[sub] do
 			table.insert(rows, row(r, r.rp, false, D.fmt(r.val) .. " pts"))
 		end
 	elseif tab == "str" or tab == "sal" or tab == "rad" then
-		local unit = ({ str = "streams", sal = "ventes", rad = "auditeurs radio" })[tab]
-		title ..= " Top 25"
+		local unit = ({ str = "streams", sal = "ventes", rad = "auditeurs" })[tab]
+		title ..= " · Top 25"
 		for _, r in C[tab] do
 			table.insert(rows, row(r, r.rp, false, D.fmt(r.val) .. " " .. unit))
 		end
@@ -1213,7 +1492,7 @@ function Engine.chartView(S, C, tab, sub)
 		end
 	end
 	if lw < 1 and tab ~= "ye" then
-		note = "Passe une semaine : les charts se mettent à jour chaque semaine."
+		note = "Passe une semaine : le Bloxboard se met à jour chaque semaine."
 	end
 	return { tab = tab, sub = sub, subs = subs, title = title, note = note, mine = mine, rows = rows }
 end
@@ -1497,7 +1776,7 @@ handlers.record = function(player, ses, p)
 	end
 	local d = {
 		t = filtered, g = p.g, th = p.th, st = num(p.st), pr = num(p.pr),
-		ft = type(p.ft) == "string" and p.ft or nil,
+		ft = type(p.ft) == "string" and p.ft or nil, ex = p.ex == true,
 	}
 	local msg, ok = Engine.record(ses.S, d, type(p.accs) == "table" and p.accs or {})
 	return { ok = ok, toast = msg }
@@ -1734,1285 +2013,469 @@ Lighting.OutdoorAmbient = Color3.fromRGB(40, 70, 68)
 ]]></ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX0000000B"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000000A"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX00000009"><Properties><string name="Name">PlatineUI</string><ProtectedString name="Source"><![CDATA[-- Platine : interface du joueur (coque d'app, 5 onglets, mini-jeu, fenêtres).
--- L'état vient du serveur ; ce script ne fait qu'afficher et envoyer des actions.
+<Item class="StarterPlayer" referent="RBX00000011"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000010"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX0000000F"><Properties><string name="Name">PlatineUI</string><ProtectedString name="Source"><![CDATA[-- Platine : application du joueur. Coque, navigation, réseau et boucle d'animation.
+-- Les écrans sont dans les modules voisins : Pages, Studio, Apps, Overlays.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local ContextActionService = game:GetService("ContextActionService")
 
 local player = Players.LocalPlayer
 local Folder = ReplicatedStorage:WaitForChild("Platine")
 local D = require(Folder:WaitForChild("Data"))
 local Remote = Folder:WaitForChild("Remote")
+local T = require(script:WaitForChild("Theme"))
+local K = require(script:WaitForChild("Kit"))
+K.D = D
+local Pages = require(script:WaitForChild("Pages"))
+local Studio = require(script:WaitForChild("Studio"))
+local Apps = require(script:WaitForChild("Apps"))
+local Overlays = require(script:WaitForChild("Overlays"))
+local C, new = T.C, K.new
 
----------------------------------------------------------------- style
-local COL = {
-	bg = Color3.fromRGB(12, 43, 42), card = Color3.fromRGB(18, 59, 57), card2 = Color3.fromRGB(15, 52, 50),
-	ink = Color3.fromRGB(233, 246, 240), mute = Color3.fromRGB(156, 195, 184), line = Color3.fromRGB(31, 77, 74),
-	acc = Color3.fromRGB(255, 90, 60), mint = Color3.fromRGB(143, 227, 200), gold = Color3.fromRGB(255, 207, 90),
-	white = Color3.new(1, 1, 1), black = Color3.fromRGB(6, 6, 6),
+---------------------------------------------------------------- état partagé
+local A = {
+	D = D, K = K, T = T, player = player,
+	state = nil, hasGame = nil, save = nil,
+	view = "Home", app = nil,
+	studioTab = "ready", bizTab = "label", discTab = "singles",
+	chTab = "hot", chSub = nil, chart = nil, board = nil, streamTop = nil,
+	pending = false, cerOpen = false, holdCer = false,
+	draft = { t = "", g = nil, th = "Ambition", st = 1, pr = 1, ft = nil, ex = false },
+	tourDraft = { r = nil, v = 1, p = 2 },
+	mk = { name = "", g = "Rap", h = "EU" },
 }
-local HEX = { mute = "#9CC3B8", acc = "#FF5A3C", mint = "#8FE3C8", gold = "#FFCF5A", up = "#8FE3C8", down = "#FF5A3C" }
-local FAMILY = "rbxasset://fonts/families/Montserrat.json"
-local WEIGHTS = { black = Enum.FontWeight.Heavy, bold = Enum.FontWeight.Bold, semi = Enum.FontWeight.SemiBold }
-local function font(w)
-	return Font.new(FAMILY, WEIGHTS[w] or Enum.FontWeight.Regular)
-end
-local function esc(s)
-	return (tostring(s or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
-end
-local fmt, eur, int = D.fmt, D.eur, D.int
-local AUTO_Y, AUTO_X, AUTO_XY = Enum.AutomaticSize.Y, Enum.AutomaticSize.X, Enum.AutomaticSize.XY
-local LEFT, RIGHT, CENTER = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
-
----------------------------------------------------------------- briques d'interface
-local ORD = 0
-local function new(class, props)
-	local o = Instance.new(class)
-	local parent = props.Parent
-	props.Parent = nil
-	for k, v in props do
-		o[k] = v
-	end
-	if o:IsA("GuiObject") and props.LayoutOrder == nil then
-		ORD += 1
-		o.LayoutOrder = ORD
-	end
-	if o:IsA("GuiObject") and props.BorderSizePixel == nil then
-		o.BorderSizePixel = 0
-	end
-	o.Parent = parent
-	return o
-end
-local function corner(o, r)
-	new("UICorner", { Parent = o, CornerRadius = typeof(r) == "UDim" and r or UDim.new(0, r or 14) })
-	return o
-end
-local function stroke(o, c, th)
-	new("UIStroke", { Parent = o, Color = c or COL.line, Thickness = th or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	return o
-end
-local function pad(o, t, r, b, l)
-	r = r or t
-	new("UIPadding", {
-		Parent = o, PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
-		PaddingBottom = UDim.new(0, b or t), PaddingLeft = UDim.new(0, l or r),
-	})
-	return o
-end
-local function vlist(o, gap, halign)
-	new("UIListLayout", {
-		Parent = o, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 8),
-		HorizontalAlignment = halign or Enum.HorizontalAlignment.Left,
-	})
-	return o
-end
-local function hlist(o, gap, wraps, valign, halign)
-	new("UIListLayout", {
-		Parent = o, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 8),
-		FillDirection = Enum.FillDirection.Horizontal, Wraps = wraps or false,
-		VerticalAlignment = valign or Enum.VerticalAlignment.Center,
-		HorizontalAlignment = halign or Enum.HorizontalAlignment.Left,
-	})
-	return o
-end
-local function box(parent, size, props)
-	props = props or {}
-	props.Parent = parent
-	props.Size = size or UDim2.new(1, 0, 0, 0)
-	props.BackgroundTransparency = props.BackgroundTransparency or 1
-	if props.AutomaticSize == nil and not size then
-		props.AutomaticSize = AUTO_Y
-	end
-	return new("Frame", props)
-end
-
--- o : size, color, w (black|bold|semi), ax, rich, sz (UDim2), auto
-local function txt(parent, s, o)
-	o = o or {}
-	return new("TextLabel", {
-		Parent = parent, BackgroundTransparency = 1, Size = o.sz or UDim2.new(1, 0, 0, 0),
-		AutomaticSize = o.auto or AUTO_Y, Text = s, TextWrapped = o.wrap ~= false,
-		TextTruncate = o.wrap == false and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None, RichText = o.rich or false,
-		TextXAlignment = o.ax or LEFT, TextYAlignment = o.ay or Enum.TextYAlignment.Center,
-		TextColor3 = o.color or COL.ink, TextSize = o.size or 16, FontFace = font(o.w), LineHeight = o.lh or 1.1,
-	})
-end
-local function h2(parent, s)
-	return txt(parent, s, { size = 28, w = "black" })
-end
-local function h3(parent, s)
-	return txt(parent, s, { size = 19, w = "black" })
-end
-local function small(parent, s, color)
-	return txt(parent, s, { size = 14, color = color or COL.mute })
-end
-
-local toast -- défini plus bas
-
--- o : main, sz, auto, size, disabled, why, bg, rich, ax
-local function btn(parent, label, o, onClick)
-	o = o or {}
-	local main = o.main
-	local b = new("TextButton", {
-		Parent = parent, Text = label, AutoButtonColor = not o.disabled, RichText = o.rich or false,
-		Size = o.sz or (main and UDim2.new(1, 0, 0, 58) or UDim2.new(0, 0, 0, 46)),
-		AutomaticSize = o.auto or (main and Enum.AutomaticSize.None or AUTO_X),
-		BackgroundColor3 = main and COL.acc or (o.bg or COL.card2), TextColor3 = main and COL.white or COL.ink,
-		TextSize = o.size or (main and 18 or 16), FontFace = font("bold"), TextWrapped = o.wrap or false,
-		TextXAlignment = o.ax or CENTER,
-	})
-	corner(b, 14)
-	if not main then
-		stroke(b)
-	end
-	pad(b, o.padY or 0, o.padX or 16)
-	if o.disabled then
-		b.BackgroundTransparency = 0.55
-		b.TextTransparency = 0.5
-	end
-	b.Activated:Connect(function()
-		if o.disabled then
-			if o.why then
-				toast(o.why)
-			end
-			return
-		end
-		if onClick then
-			onClick()
-		end
-	end)
-	return b
-end
-
-local function chips(parent, list, cur, onPick, label)
-	local wrap = box(parent, nil)
-	hlist(wrap, 8, true)
-	for _, x in list do
-		local on = x == cur
-		local b = new("TextButton", {
-			Parent = wrap, Text = label and label(x) or tostring(x), AutoButtonColor = true,
-			Size = UDim2.new(0, 0, 0, 44), AutomaticSize = AUTO_X,
-			BackgroundColor3 = on and COL.ink or COL.card, TextColor3 = on and COL.bg or COL.ink,
-			TextSize = 15, FontFace = font("semi"),
-		})
-		corner(b, 22)
-		stroke(b, on and COL.ink or COL.line)
-		pad(b, 0, 14)
-		b.Activated:Connect(function()
-			onPick(x)
-		end)
-	end
-	return wrap
-end
-
--- Liste d'options : items = { n, sub?, price, disabled? }
-local function options(parent, items, cur, onPick)
-	local wrap = box(parent, nil)
-	vlist(wrap, 8)
-	for i, x in items do
-		local on = i == cur
-		local b = new("TextButton", {
-			Parent = wrap, Text = "", AutoButtonColor = not x.disabled, Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = AUTO_Y, BackgroundColor3 = COL.card2,
-			BackgroundTransparency = x.disabled and 0.6 or 0,
-		})
-		corner(b, 14)
-		stroke(b, on and COL.acc or COL.line, on and 2 or 1)
-		pad(b, 12, 14)
-		local label = "<b>" .. esc(x.n) .. "</b>"
-		if x.sub then
-			label ..= '\n<font size="13" color="' .. HEX.mute .. '">' .. esc(x.sub) .. "</font>"
-		end
-		txt(b, label, { rich = true, sz = UDim2.new(1, -110, 0, 0) }).TextTransparency = x.disabled and 0.5 or 0
-		local price = txt(b, x.price or "", { sz = UDim2.new(0, 104, 0, 0), ax = RIGHT, w = "semi" })
-		price.AnchorPoint = Vector2.new(1, 0)
-		price.Position = UDim2.new(1, 0, 0, 0)
-		b.Activated:Connect(function()
-			if not x.disabled then
-				onPick(i)
-			end
-		end)
-	end
-	return wrap
-end
-
-local function bar(parent, frac, color, sz)
-	local f = new("Frame", { Parent = parent, BackgroundColor3 = COL.card2, Size = sz or UDim2.new(1, 0, 0, 6) })
-	corner(f, 9)
-	local inner = new("Frame", { Parent = f, BackgroundColor3 = color or COL.mint, Size = UDim2.new(math.clamp(frac or 0, 0, 1), 0, 1, 0) })
-	corner(inner, 9)
-	return f, inner
-end
-
-local function line(parent)
-	return new("Frame", { Parent = parent, BackgroundColor3 = COL.line, Size = UDim2.new(1, 0, 0, 1) })
-end
-
--- Ligne « libellé | barre | valeur »
-local function kv(parent, label, frac, value, color)
-	local r = box(parent, UDim2.new(1, 0, 0, 24))
-	hlist(r, 8)
-	txt(r, label, { sz = UDim2.new(0, 130, 0, 20), auto = Enum.AutomaticSize.None, size = 15, wrap = false })
-	if frac then
-		bar(r, frac, color, UDim2.new(1, -224, 0, 6))
-	else
-		box(r, UDim2.new(1, -224, 0, 6))
-	end
-	txt(r, value, { sz = UDim2.new(0, 78, 0, 20), auto = Enum.AutomaticSize.None, ax = RIGHT, w = "bold", size = 15 })
-	return r
-end
-
--- Carré de qualité
-local function qbox(parent, q, s)
-	s = s or 42
-	local f = new("TextLabel", {
-		Parent = parent, Size = UDim2.new(0, s, 0, s), BackgroundColor3 = COL.card2, Text = tostring(q),
-		TextColor3 = COL.ink, TextSize = 17, FontFace = font("black"),
-	})
-	corner(f, 10)
-	return f
-end
-
--- Ligne de liste : [carré] [texte riche] [élément de droite de largeur rw]
-local function itemRow(parent, q, rich, rw)
-	line(parent)
-	local r = box(parent, nil)
-	hlist(r, 10)
-	local used = rw or 0
-	if q then
-		qbox(r, q)
-		used += 52
-	end
-	txt(r, rich, { rich = true, sz = UDim2.new(1, -(used + (rw and 10 or 0)), 0, 0) })
-	return r
-end
-
-local function card(parent, gap)
-	local c = new("Frame", { Parent = parent, BackgroundColor3 = COL.card, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y })
-	corner(c, 18)
-	stroke(c)
-	pad(c, 16)
-	vlist(c, gap or 8)
-	return c
-end
-
-local function muteSpan(s, size)
-	return '<font size="' .. (size or 13) .. '" color="' .. HEX.mute .. '">' .. s .. "</font>"
-end
-
--- Vinyle dessiné en 2D ; renvoie le groupe à faire tourner
-local spinning = {}
-local function vinyl(parent, size, labelColor)
-	local g = new("CanvasGroup", { Parent = parent, Size = UDim2.new(0, size, 0, size), BackgroundTransparency = 1 })
-	local function disc(frac, color, transp)
-		local f = new("Frame", {
-			Parent = g, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(frac, frac), BackgroundColor3 = color, BackgroundTransparency = transp or 0,
-		})
-		corner(f, UDim.new(0.5, 0))
-		return f
-	end
-	disc(1, Color3.fromRGB(10, 10, 10))
-	for _, fr in { 0.8, 0.64 } do
-		local ring = disc(fr, Color3.new(), 1)
-		stroke(ring, Color3.new(1, 1, 1), 1).UIStroke.Transparency = 0.9
-	end
-	disc(0.4, labelColor or COL.acc)
-	new("Frame", {
-		Parent = g, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.39),
-		Size = UDim2.new(0.22, 0, 0, 3), BackgroundColor3 = COL.white, BackgroundTransparency = 0.4,
-	})
-	disc(0.05, Color3.new())
-	table.insert(spinning, g)
-	return g
+function A.randomTitle()
+	return D.W1[math.random(#D.W1)] .. D.W2[math.random(#D.W2)]
 end
 
 ---------------------------------------------------------------- coque
 local gui = new("ScreenGui", {
-	Parent = player:WaitForChild("PlayerGui"), Name = "Platine", ResetOnSpawn = false,
-	IgnoreGuiInset = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	Parent = player:WaitForChild("PlayerGui"), Name = "Platine", ResetOnSpawn = false, IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 })
-local app = new("Frame", {
-	Parent = gui, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0),
-	Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = COL.bg,
-})
-new("UISizeConstraint", { Parent = app, MaxSize = Vector2.new(540, math.huge) })
-stroke(app)
+A.gui = gui
 
-local TOP_H, NAV_H = 108, 64
-local top = new("Frame", { Parent = app, Size = UDim2.new(1, 0, 0, TOP_H), BackgroundColor3 = COL.bg, ZIndex = 3 })
-pad(top, 10, 14)
-vlist(top, 8)
-local brandRow = box(top, UDim2.new(1, 0, 0, 30))
-txt(brandRow, 'Plat<font color="' .. HEX.acc .. '">i</font>ne', { rich = true, size = 24, w = "black", sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
-local syncLbl = txt(brandRow, "", { size = 13, color = COL.mute, ax = RIGHT, sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
-syncLbl.Position = UDim2.fromScale(0.5, 0)
-local stats = box(top, UDim2.new(1, 0, 0, 52))
-hlist(stats, 6)
-local function statTile(label)
-	local t = new("Frame", { Parent = stats, Size = UDim2.new(0.25, -5, 1, 0), BackgroundColor3 = COL.card })
-	corner(t, 12)
-	stroke(t)
-	pad(t, 6, 8)
-	vlist(t, 2)
-	local a = txt(t, label, { size = 13, color = COL.mute, wrap = false })
-	return t, a
+-- Fond : dégradé nuit + halos colorés qui dérivent ; le décor 3D reste visible, flouté, derrière.
+local bg = new("Frame", { Parent = gui, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.white, BackgroundTransparency = 0.12 })
+K.grad(bg, ColorSequence.new(C.bg2, C.bg0), 90)
+local blobs = {}
+for i, b in { { C.violet, 0.2, 0.15, 0.7 }, { C.pink, 0.85, 0.35, 0.6 }, { C.teal, 0.1, 0.8, 0.55 }, { C.coral, 0.75, 0.9, 0.5 } } do
+	local holder = new("Frame", {
+		Parent = gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(b[2], b[3]),
+		Size = UDim2.fromScale(b[4], b[4]), BackgroundTransparency = 1, SizeConstraint = Enum.SizeConstraint.RelativeYY,
+	})
+	for j = 1, 7 do
+		local c = new("Frame", {
+			Parent = holder, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(j / 7, j / 7), BackgroundColor3 = b[1], BackgroundTransparency = 0.955,
+		})
+		K.round(c)
+	end
+	blobs[i] = { f = holder, x = b[2], y = b[3], ph = i * 1.7 }
 end
-local yearTile, sYear = statTile("An 1")
-local tWeek = txt(yearTile, "", { w = "bold", size = 15, wrap = false })
-local sMoney = txt((statTile("Argent")), "", { w = "bold", size = 15, wrap = false })
-local sFans = txt((statTile("Fans")), "", { w = "bold", size = 15, wrap = false })
-local enTile = statTile("Énergie")
-local _, sEnergy = bar(enTile, 1, COL.mint, UDim2.new(1, 0, 0, 6))
 
-local content = new("ScrollingFrame", {
-	Parent = app, Position = UDim2.new(0, 0, 0, TOP_H), Size = UDim2.new(1, 0, 1, -(TOP_H + NAV_H)),
-	BackgroundTransparency = 1, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = AUTO_Y,
-	ScrollBarThickness = 4, ScrollBarImageColor3 = COL.line, ScrollingDirection = Enum.ScrollingDirection.Y,
+local root = new("Frame", { Parent = gui, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
+local rootScale = new("UIScale", { Parent = root })
+A.root = root
+
+local HEADER_H, NAV_H = 64, 66
+local shell = new("Frame", {
+	Parent = root, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0),
+	Size = UDim2.new(0, 480, 1, 0), BackgroundTransparency = 1,
 })
-pad(content, 4, 14, 24, 14)
-vlist(content, 12)
 
+-- En-tête
+local header = new("Frame", { Parent = shell, Size = UDim2.new(1, 0, 0, HEADER_H), BackgroundTransparency = 1, ZIndex = 5 })
+K.pad(header, 12, 16, 6, 16)
+local logo = K.gradText(header, "PLATINE", 26, T.SIGNATURE, { sz = UDim2.new(0, 140, 1, 0), auto = K.NONE, wrap = false })
+logo.ZIndex = 5
+local chipsRow = K.box(header, UDim2.new(1, -140, 1, 0), { Position = UDim2.new(0, 140, 0, 0), ZIndex = 5 })
+K.hlist(chipsRow, 8, nil, Enum.HorizontalAlignment.Right)
+local function headerChip()
+	local f = new("TextLabel", {
+		Parent = chipsRow, Size = UDim2.new(0, 0, 0, 34), AutomaticSize = K.AUTO_X, BackgroundColor3 = C.white,
+		BackgroundTransparency = 0.9, TextColor3 = C.ink, TextSize = 14, FontFace = T.font("heavy"), Text = "", RichText = true, ZIndex = 5,
+	})
+	K.round(f)
+	K.stroke(f, C.white, 1, 0.85)
+	K.pad(f, 0, 12)
+	return f
+end
+local dateChip = headerChip()
+local moneyChip = headerChip()
+moneyChip.TextColor3 = C.mint
+local saveChip = headerChip()
+
+-- Pages
+local page = new("ScrollingFrame", {
+	Parent = shell, Position = UDim2.new(0, 0, 0, HEADER_H), Size = UDim2.new(1, 0, 1, -HEADER_H),
+	BackgroundTransparency = 1, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollBarThickness = 3, ScrollBarImageColor3 = C.white, ScrollBarImageTransparency = 0.7,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+})
+local pagePad = Instance.new("UIPadding")
+pagePad.PaddingLeft, pagePad.PaddingRight, pagePad.PaddingTop = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 6)
+pagePad.PaddingBottom = UDim.new(0, 170)
+pagePad.Parent = page
+K.vlist(page, 14)
+A.page = page
+
+-- Éléments flottants (bouton « Semaine suivante »…)
+local float = new("Frame", { Parent = shell, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 6 })
+A.float = float
+
+-- Barre de navigation flottante
 local nav = new("Frame", {
-	Parent = app, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
-	Size = UDim2.new(1, 0, 0, NAV_H), BackgroundColor3 = COL.card, ZIndex = 3,
+	Parent = shell, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12),
+	Size = UDim2.new(1, -24, 0, NAV_H), BackgroundColor3 = C.bg2, BackgroundTransparency = 0.12, ZIndex = 7,
 })
-stroke(nav)
-hlist(nav, 0)
+K.round(nav)
+local navStroke = K.stroke(nav, C.white, 1, 0.8)
+K.grad(navStroke, T.SIGNATURE, 0, NumberSequence.new(0.3))
+local navInd = new("Frame", {
+	Parent = nav, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.1, 0.5),
+	Size = UDim2.new(0.2, -10, 1, -12), BackgroundColor3 = C.white, ZIndex = 7,
+})
+K.round(navInd)
+K.grad(navInd, T.SIGNATURE, 0, NumberSequence.new(0.35))
 local TABS = {
-	{ "Home", "💿", "Carrière" }, { "Studio", "🎙️", "Studio" }, { "Charts", "📊", "Charts" },
+	{ "Home", "🏠", "Carrière" }, { "Studio", "🎙️", "Studio" }, { "Phone", "📱", "Appli" },
 	{ "Biz", "💼", "Business" }, { "Board", "🏆", "Joueurs" },
 }
 local navBtns = {}
-
----------------------------------------------------------------- état
-local state, hasGame, saveMode = nil, nil, nil
-local view = "Home"
-local chTab, chSub, chartData, boardData = "hot", nil, nil, nil
-local draft = { t = "", g = nil, th = "Ambition", st = 1, pr = 1, ft = nil }
-local tourDraft = { r = nil, v = 1, p = 2 }
-local mk = { name = "", g = "Rap", h = "EU" }
-local pending, heroDisc = false, nil
-local render, call, showCeremony
-local cerOpen = false
-
-local function randomTitle()
-	return D.W1[math.random(#D.W1)] .. D.W2[math.random(#D.W2)]
+for i, t in TABS do
+	local b = new("TextButton", {
+		Parent = nav, Position = UDim2.fromScale((i - 1) / 5, 0), Size = UDim2.fromScale(0.2, 1),
+		BackgroundTransparency = 1, Text = "", ZIndex = 8,
+	})
+	local ic = K.text(b, t[2], { size = 20, ax = K.CENTER, sz = UDim2.new(1, 0, 0, 24), auto = K.NONE })
+	ic.Position, ic.ZIndex = UDim2.new(0, 0, 0, 10), 8
+	local lb = K.text(b, t[3], { size = 11, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, 0, 0, 14), auto = K.NONE, color = C.mute })
+	lb.Position, lb.ZIndex = UDim2.new(0, 0, 0, 38), 8
+	K.press(b)
+	navBtns[t[1]] = { b = b, lb = lb, i = i }
+	b.Activated:Connect(function()
+		A.go(t[1])
+	end)
 end
 
----------------------------------------------------------------- toast et fenêtres
-local toastLbl = new("TextLabel", {
-	Parent = gui, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -(NAV_H + 16)),
-	Size = UDim2.new(0.9, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundColor3 = COL.ink, TextColor3 = COL.bg,
-	TextSize = 15, FontFace = font("bold"), TextWrapped = true, Visible = false, ZIndex = 80, Text = "",
+-- Toast (glisse depuis le haut)
+local toastF = new("TextLabel", {
+	Parent = root, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -80),
+	Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY, BackgroundColor3 = C.bg2,
+	BackgroundTransparency = 0.05, TextColor3 = C.ink, TextSize = 15, FontFace = T.font("bold"), TextWrapped = true,
+	ZIndex = 200, Text = "",
 })
-new("UISizeConstraint", { Parent = toastLbl, MaxSize = Vector2.new(440, math.huge) })
-corner(toastLbl, 14)
-pad(toastLbl, 10, 16)
+new("UISizeConstraint", { Parent = toastF, MaxSize = Vector2.new(420, 200) })
+K.round(toastF)
+K.grad(K.stroke(toastF, C.white, 1.5, 0.2), T.SIGNATURE, 0)
+K.pad(toastF, 12, 18)
 local toastId = 0
-function toast(msg)
+function A.toast(msg)
 	if not msg or msg == "" then
 		return
 	end
 	toastId += 1
 	local id = toastId
-	toastLbl.Text = msg
-	toastLbl.Visible = true
-	task.delay(2.8, function()
+	toastF.Text = msg
+	T.tween(toastF, 0.45, { Position = UDim2.new(0.5, 0, 0, 14) }, Enum.EasingStyle.Back)
+	task.delay(3, function()
 		if toastId == id then
-			toastLbl.Visible = false
+			T.tween(toastF, 0.35, { Position = UDim2.new(0.5, 0, 0, -120) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		end
 	end)
 end
+K.setToast(A.toast)
 
-local function overlay(halign)
-	local ov = new("TextButton", {
-		Parent = gui, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(4, 20, 19),
-		BackgroundTransparency = 0.16, AutoButtonColor = false, Text = "", ZIndex = 50,
+---------------------------------------------------------------- fenêtres
+-- Fenêtre centrée en verre ; renvoie (panneau, fermer)
+function A.modal(o)
+	o = o or {}
+	local layer = new("TextButton", {
+		Parent = root, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.black, BackgroundTransparency = 1,
+		AutoButtonColor = false, Text = "", ZIndex = 100,
 	})
+	T.tween(layer, 0.25, { BackgroundTransparency = 0.35 })
 	local panel = new("ScrollingFrame", {
-		Parent = ov, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(0.92, 0, 0, 0), AutomaticSize = AUTO_Y, AutomaticCanvasSize = AUTO_Y,
-		CanvasSize = UDim2.new(), BackgroundColor3 = COL.card, ScrollBarThickness = 4, ZIndex = 51,
-		ScrollBarImageColor3 = COL.line,
+		Parent = layer, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -28, 0, 0), AutomaticSize = K.AUTO_Y, AutomaticCanvasSize = K.AUTO_Y, CanvasSize = UDim2.new(),
+		BackgroundColor3 = C.bg2, BackgroundTransparency = 0.04, ScrollBarThickness = 3, ZIndex = 101,
+		ScrollBarImageColor3 = C.white,
 	})
-	local cam = workspace.CurrentCamera
-	new("UISizeConstraint", { Parent = panel, MaxSize = Vector2.new(460, math.max(300, (cam and cam.ViewportSize.Y or 700) * 0.82)) })
-	corner(panel, 22)
-	pad(panel, 20)
-	vlist(panel, 10, halign)
-	return ov, panel
+	new("UISizeConstraint", { Parent = panel, MaxSize = Vector2.new(o.w or 440, math.max(300, root.AbsoluteSize.Y / rootScale.Scale * 0.86)) })
+	K.corner(panel, 28)
+	local st = K.stroke(panel, C.white, 1.2, 0.5)
+	K.grad(st, o.seq or T.SIGNATURE, 30)
+	K.pad(panel, 22)
+	K.vlist(panel, 12, o.center and Enum.HorizontalAlignment.Center or nil)
+	local sc = new("UIScale", { Parent = panel, Scale = 0.9 })
+	T.tween(sc, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+	local closed = false
+	local function close()
+		if closed then
+			return
+		end
+		closed = true
+		T.tween(sc, 0.18, { Scale = 0.94 })
+		T.tween(layer, 0.2, { BackgroundTransparency = 1 })
+		panel.Visible = false
+		task.delay(0.2, function()
+			layer:Destroy()
+		end)
+	end
+	if o.dismiss then
+		layer.Activated:Connect(close)
+	end
+	return panel, close
 end
 
-local function ask(title, body, yes, onYes)
-	local ov, p = overlay(Enum.HorizontalAlignment.Center)
-	txt(p, title, { size = 24, w = "black", ax = CENTER })
-	txt(p, body, { color = COL.mute, ax = CENTER })
-	local r = box(p, UDim2.new(1, 0, 0, 48))
-	hlist(r, 10, false, nil, Enum.HorizontalAlignment.Center)
-	btn(r, "Annuler", {}, function()
-		ov:Destroy()
-	end)
-	btn(r, yes, { bg = COL.acc }, function()
-		ov:Destroy()
+-- Écran plein (assistant, chargement) ; renvoie (calque, fermer)
+function A.screen(o)
+	o = o or {}
+	local layer = new("TextButton", {
+		Parent = root, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.bg0, BackgroundTransparency = o.transp or 0.02,
+		AutoButtonColor = false, Text = "", ZIndex = o.z or 120,
+	})
+	K.grad(layer, ColorSequence.new(C.bg2, C.bg0), 90)
+	local col = new("Frame", {
+		Parent = layer, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(0, shell.AbsoluteSize.X / rootScale.Scale, 1, 0), BackgroundTransparency = 1, ZIndex = layer.ZIndex,
+	})
+	local function close(instant)
+		if instant then
+			layer:Destroy()
+			return
+		end
+		T.tween(layer, 0.3, { BackgroundTransparency = 1 })
+		col.Visible = false
+		task.delay(0.3, function()
+			layer:Destroy()
+		end)
+	end
+	return col, close, layer
+end
+
+function A.ask(title, body, yes, onYes, style)
+	local p, close = A.modal({ center = true, dismiss = true })
+	K.text(p, title, { size = 24, w = "heavy", ax = K.CENTER })
+	K.text(p, body, { color = C.mute, ax = K.CENTER })
+	local r = K.box(p, UDim2.new(1, 0, 0, 50))
+	K.hlist(r, 10, nil, Enum.HorizontalAlignment.Center)
+	K.button(r, "Annuler", { sz = UDim2.new(0.5, -5, 1, 0) }, close)
+	K.button(r, yes, { style = style or "primary", sz = UDim2.new(0.5, -5, 1, 0), size = 16 }, function()
+		close()
 		onYes()
 	end)
 end
 
----------------------------------------------------------------- serveur
-function call(action, payload, onDone)
+---------------------------------------------------------------- réseau
+function A.checkCeremony()
+	if A.state and A.state.cer and not A.cerOpen and not A.holdCer then
+		Overlays.ceremony(A)
+	end
+end
+
+function A.call(action, payload, onDone)
 	task.spawn(function()
 		local ok, res = pcall(function()
 			return Remote:InvokeServer(action, payload or {})
 		end)
 		if not ok or type(res) ~= "table" then
-			toast("Connexion perdue, réessaie.")
+			A.toast("Connexion perdue, réessaie.")
 			res = {}
 		end
 		if res.hasGame ~= nil then
-			if res.hasGame ~= hasGame and res.hasGame then
-				view = "Home"
+			if res.hasGame and not A.hasGame then
+				A.view = "Home"
 			end
-			hasGame = res.hasGame
-			state = res.state
+			A.hasGame = res.hasGame
+			A.state = res.state
 		end
 		if res.save then
-			saveMode = res.save
+			A.save = res.save
 		end
 		if res.chart then
-			chartData = res.chart
-			chTab, chSub = res.chart.tab, res.chart.sub
+			A.chart = res.chart
+			if res.chart.tab == "str" then
+				A.streamTop = res.chart
+			end
 		end
 		if res.board then
-			boardData = res.board
+			A.board = res.board
 		end
 		if res.toast then
-			toast(res.toast)
+			A.toast(res.toast)
 		end
 		if onDone then
 			onDone(res)
 		end
-		render(true)
-		if state and state.cer and not cerOpen then
-			showCeremony()
-		end
+		A.render(true)
+		A.checkCeremony()
 	end)
 end
 
----------------------------------------------------------------- création
-local function renderMake()
-	local hero = box(content, UDim2.new(1, 0, 0, 150))
-	local sleeve = new("Frame", { Parent = hero, Position = UDim2.new(0, 10, 0, 12), Size = UDim2.new(0, 120, 0, 120), BackgroundColor3 = COL.acc })
-	corner(sleeve, 8)
-	txt(sleeve, "PLATINE", { size = 20, w = "black", color = COL.white, sz = UDim2.new(1, -16, 0, 24), auto = Enum.AutomaticSize.None }).Position = UDim2.new(0, 10, 1, -34)
-	local v = vinyl(hero, 132, COL.mint)
-	v.Position = UDim2.new(0, 120, 0, 6)
-	txt(content, "Deviens une star, une semaine à la fois.", { size = 34, w = "black", lh = 1 })
-	txt(content, "Enregistre, sors des singles et des albums, signe en label, pars en tournée, gagne des trophées et grimpe au Hot 100.", { color = COL.mute })
-	txt(content, "Ton nom d'artiste", { w = "black" })
-	local nameBox = new("TextBox", {
-		Parent = content, Text = mk.name, PlaceholderText = "ex. Nova Kid", ClearTextOnFocus = false,
-		Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = COL.card, TextColor3 = COL.ink,
-		PlaceholderColor3 = COL.mute, TextSize = 17, FontFace = font(), TextXAlignment = LEFT,
-	})
-	corner(nameBox, 14)
-	stroke(nameBox)
-	pad(nameBox, 0, 14)
-	nameBox:GetPropertyChangedSignal("Text"):Connect(function()
-		local c = D.clip(nameBox.Text, 24)
-		if c ~= nameBox.Text then
-			nameBox.Text = c
-		end
-		mk.name = c
-	end)
-	txt(content, "Ton style", { w = "black" })
-	chips(content, D.GENRES, mk.g, function(g)
-		mk.g = g
-		render(true)
-	end)
-	txt(content, "Tu viens de", { w = "black" })
-	chips(content, D.RK, mk.h, function(h)
-		mk.h = h
-		render(true)
-	end, function(k)
-		return D.RN[k]
-	end)
-	small(content, "Ton nom d'artiste sera visible par les autres joueurs dans le classement.")
-	btn(content, "Commencer ma carrière", { main = true, disabled = pending }, function()
-		local n = mk.name:gsub("^%s+", ""):gsub("%s+$", "")
-		if utf8.len(n) == nil or utf8.len(n) < 2 then
-			toast("Choisis un nom d'artiste (2 lettres minimum).")
-			return
-		end
-		pending = true
-		call("create", { name = n, genre = mk.g, home = mk.h }, function(res)
-			pending = false
-			if res.hasGame then
-				draft.g = state.genre
-				draft.t = randomTitle()
-				tourDraft.r = state.home
-				chSub = state.home
-			end
-		end)
-	end)
-end
-
----------------------------------------------------------------- Carrière
-local function renderHome()
-	local S = state
-	local hero = card(content)
-	hero:FindFirstChildOfClass("UIListLayout"):Destroy()
-	hlist(hero, 14)
-	heroDisc = vinyl(hero, 132)
-	local info = box(hero, UDim2.new(1, -146, 0, 0), { AutomaticSize = AUTO_Y })
-	vlist(info, 2)
-	small(info, "Ton meilleur titre")
-	txt(info, S.top and S.top.t or "Rien de sorti", { size = 22, w = "black" })
-	small(info, S.top and (fmt(S.top.tot) .. " streams au total") or "Va au studio enregistrer ton premier son.")
-	txt(info, (S.top and S.top.pos <= 100) and ("n°" .. S.top.pos) or "—", { size = 38, w = "black", color = COL.acc })
-	small(info, "au Hot 100")
-
-	btn(content, pending and "…" or "Semaine suivante", { main = true, disabled = pending }, function()
-		pending = true
-		call("next", nil, function()
-			pending = false
-			chartData = nil
-		end)
-		render(true)
-	end)
-
-	local c = D.costs(S.fans, S.skill)
-	local acts = box(content, UDim2.new(1, 0, 0, 88))
-	hlist(acts, 8)
-	for _, a in {
-		{ "gig", "Concert", S.tour and "en tournée" or ("-" .. c.gig.e .. " énergie") },
-		{ "promo", "Promo", eur(c.promo.m) .. " · -" .. c.promo.e .. " én." },
-		{ "train", "Bosser", eur(c.train.m) .. " · -" .. c.train.e .. " én." },
-	} do
-		local k = a[1]
-		local dis = S.energy < c[k].e or (k == "gig" and S.tour ~= nil)
-		local b = btn(acts, "<b>" .. a[2] .. "</b>\n" .. muteSpan(esc(a[3])), {
-			rich = true, sz = UDim2.new(1 / 3, -6, 1, 0), auto = Enum.AutomaticSize.None, bg = COL.card,
-			ax = LEFT, wrap = true, size = 17, disabled = dis, padY = 12, padX = 12,
-			why = (k == "gig" and S.tour) and "Tu es déjà en tournée." or "Trop fatigué. Passe à la semaine suivante pour récupérer.",
-		}, function()
-			call("act", { k = k })
-		end)
-		b.TextYAlignment = Enum.TextYAlignment.Top
-	end
-
-	-- Bilan
-	local rc = card(content)
-	local hdr = box(rc, UDim2.new(1, 0, 0, 24))
-	txt(hdr, "Bilan de la semaine", { size = 19, w = "black", sz = UDim2.new(0.7, 0, 1, 0), auto = Enum.AutomaticSize.None })
-	local wk = small(hdr, S.last and ("semaine " .. D.woy(S.last.week)) or "")
-	wk.Size, wk.AutomaticSize, wk.Position, wk.TextXAlignment = UDim2.new(0.3, 0, 1, 0), Enum.AutomaticSize.None, UDim2.fromScale(0.7, 0), RIGHT
-	local tiles = box(rc, UDim2.new(1, 0, 0, 58))
-	hlist(tiles, 8)
-	local L = S.last
-	for _, t in {
-		{ "Streams", L and fmt(L.streams) or "0", COL.ink },
-		{ "Revenus", L and ((L.money >= 0 and "+" or "") .. eur(L.money)) or "0 €", (L and L.money < 0) and COL.acc or COL.mint },
-		{ "Nouveaux fans", L and ("+" .. fmt(L.fans)) or "0", COL.mint },
-	} do
-		local f = new("Frame", { Parent = tiles, Size = UDim2.new(1 / 3, -6, 1, 0), BackgroundColor3 = COL.card2 })
-		corner(f, 12)
-		pad(f, 6, 8)
-		vlist(f, 0)
-		small(f, t[1])
-		txt(f, t[2], { size = 18, w = "black", color = t[3] })
-	end
-	if #S.hist > 0 then
-		local spark = box(rc, UDim2.new(1, 0, 0, 56))
-		hlist(spark, 3, false, Enum.VerticalAlignment.Bottom)
-		local mx = 1
-		for _, v in S.hist do
-			mx = math.max(mx, v)
-		end
-		for _, v in S.hist do
-			local b = new("Frame", { Parent = spark, BackgroundColor3 = COL.mint, Size = UDim2.new(1 / 24, -3, math.max(0.05, v / mx), 0) })
-			corner(b, 3)
-		end
-	end
-	for _, m in S.log do
-		line(rc)
-		txt(rc, m, { size = 15 })
-	end
-
-	-- Artiste
-	local ac = card(content)
-	h3(ac, "Ton artiste")
-	kv(ac, "Hype", S.hype / 100, tostring(math.round(S.hype)), COL.acc)
-	kv(ac, "Talent", S.skill / 100, tostring(S.skill), COL.mint)
-	local parts = {
-		S.label and ("Label : " .. S.label.n) or "Indépendant",
-		"meilleur Hot 100 : " .. (S.best and ("n°" .. S.best) or "—"),
-		"meilleur album : " .. (S.bestA and ("n°" .. S.bestA) or "—"),
-		#S.awards .. " trophée" .. (#S.awards > 1 and "s" or ""),
-	}
-	if S.tour then
-		table.insert(parts, "en tournée en " .. D.RN[S.tour.r])
-	end
-	small(ac, table.concat(parts, " · "))
-
-	-- Régions
-	local rg = card(content)
-	h3(rg, "Fans par région")
-	local mr = 1
-	for _, k in D.RK do
-		mr = math.max(mr, S.fansR[k] or 0)
-	end
-	for _, k in D.RK do
-		kv(rg, D.RN[k], (S.fansR[k] or 0) / mr, fmt(S.fansR[k]))
-	end
-end
-
----------------------------------------------------------------- Studio : mini-jeu
-local function featById(id)
-	for _, f in state.feats do
-		if f.id == id then
-			return f
-		end
-	end
-	return nil
-end
-local function draftPot()
-	local f = draft.ft and featById(draft.ft)
-	return D.pot(state.skill, state.genre, draft, f and f.p)
-end
-local function draftCost()
-	local f = draft.ft and featById(draft.ft)
-	return D.cost(draft, f and f.p)
-end
-
-local function startRecording()
-	local title = D.clip((draft.t or ""):gsub("^%s+", ""):gsub("%s+$", ""), 30)
-	if title == "" then
-		toast("Donne un titre à ton son.")
+-- Semaine suivante : chargement animé → serveur → récap → cérémonie éventuelle
+function A.nextWeek()
+	if A.pending then
 		return
 	end
-	if state.money < draftCost() then
-		toast("Pas assez d'argent.")
-		return
-	end
-	local Z, SPEED = D.STUDIOS[draft.st].z, D.PRODS[draft.pr].s
-	local G = { take = 1, accs = {}, pos = 0, dir = 1, c = 50, lock = 0, done = false }
-	local ov, p = overlay(Enum.HorizontalAlignment.Center)
-	txt(p, "Cabine vocale", { size = 26, w = "black", ax = CENTER })
-	local info = txt(p, "", { size = 14, color = COL.mute, ax = CENTER, rich = true })
-	local rail = new("Frame", { Parent = p, Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = Color3.fromRGB(10, 20, 20), ClipsDescendants = true })
-	corner(rail, 32)
-	local zone = new("Frame", { Parent = rail, Size = UDim2.new(Z / 100, 0, 1, 0), BackgroundColor3 = COL.mint, BackgroundTransparency = 0.65 })
-	stroke(zone, COL.mint, 2)
-	local needle = new("Frame", { Parent = rail, Size = UDim2.new(0, 4, 1, -12), Position = UDim2.new(0, -2, 0, 6), BackgroundColor3 = COL.white })
-	corner(needle, 2)
-	local hitBtn = new("TextButton", {
-		Parent = p, Size = UDim2.new(0, 116, 0, 116), BackgroundColor3 = COL.acc, Text = "REC",
-		TextColor3 = COL.white, TextSize = 22, FontFace = font("black"), AutoButtonColor = true,
-	})
-	corner(hitBtn, UDim.new(0.5, 0))
-	local flash = txt(p, "", { size = 22, w = "black", ax = CENTER, sz = UDim2.new(1, 0, 0, 30), auto = Enum.AutomaticSize.None })
-	small(p, "Clique sur REC ou appuie sur Espace quand le trait blanc est dans la zone verte.").TextXAlignment = CENTER
-
-	local conn
-	local function close()
-		G.done = true
-		if conn then
-			conn:Disconnect()
-		end
-		ContextActionService:UnbindAction("PlatineRec")
-		ov:Destroy()
-	end
-	local function setZone()
-		G.c = 15 + Z / 2 + math.random() * (70 - Z)
-		zone.Position = UDim2.new((G.c - Z / 2) / 100, 0, 0, 0)
-		info.Text = "Appuie quand le trait blanc est dans la zone verte. Prise <b>" .. G.take .. "</b>/4"
-	end
-	local function finish()
-		close()
-		call("record", {
-			t = title, g = draft.g, th = draft.th, st = draft.st, pr = draft.pr, ft = draft.ft, accs = G.accs,
-		}, function(res)
-			if res.ok then
-				draft.t = randomTitle()
-				draft.ft = nil
+	A.pending, A.holdCer = true, true
+	local loader = Overlays.weekLoading(A)
+	local t0 = os.clock()
+	A.call("next", nil, function(res)
+		task.spawn(function()
+			local wait = 2.4 - (os.clock() - t0)
+			if wait > 0 then
+				task.wait(wait)
 			end
-		end)
-	end
-	local function hit()
-		if G.done or os.clock() < G.lock then
-			return
-		end
-		G.lock = os.clock() + 0.35
-		local d, h = math.abs(G.pos - G.c), Z / 2
-		local a, m, col
-		if d <= 1.5 then
-			a, m, col = 1, "PARFAIT", COL.mint
-		elseif d <= h then
-			a, m, col = 1 - d / h * 0.4, "BIEN", COL.gold
-		else
-			a, m, col = 0.1, "RATÉ", COL.acc
-		end
-		table.insert(G.accs, a)
-		flash.Text, flash.TextColor3 = m, col
-		if G.take >= 4 then
-			G.done = true
-			task.delay(0.45, finish)
-			return
-		end
-		G.take += 1
-		setZone()
-	end
-	hitBtn.MouseButton1Down:Connect(hit)
-	ContextActionService:BindActionAtPriority("PlatineRec", function(_, st)
-		if st == Enum.UserInputState.Begin then
-			hit()
-		end
-		return Enum.ContextActionResult.Sink
-	end, false, 3000, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonR2)
-	btn(p, "Annuler (rien n'est payé)", {}, function()
-		close()
-		toast("Session annulée. Rien n'a été payé.")
-	end)
-	setZone()
-	conn = RunService.RenderStepped:Connect(function(dt)
-		G.pos += G.dir * SPEED * math.min(dt, 0.05)
-		if G.pos >= 100 then
-			G.pos, G.dir = 100, -1
-		elseif G.pos <= 0 then
-			G.pos, G.dir = 0, 1
-		end
-		needle.Position = UDim2.new(G.pos / 100, -2, 0, 6)
-	end)
-end
-
-local function openProject()
-	local sel, order = {}, {}
-	local ov, p = overlay()
-	txt(p, "Nouveau projet", { size = 26, w = "black" })
-	small(p, "3 à 6 titres : EP. 7 titres ou plus : album. Les titres pas encore sortis sortent avec le projet.")
-	local tb = new("TextBox", {
-		Parent = p, Text = D.AL[math.random(#D.AL)], PlaceholderText = "Titre du projet", ClearTextOnFocus = false,
-		Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = COL.card2, TextColor3 = COL.ink,
-		PlaceholderColor3 = COL.mute, TextSize = 17, FontFace = font(), TextXAlignment = LEFT,
-	})
-	corner(tb, 14)
-	stroke(tb)
-	pad(tb, 0, 14)
-	local list = box(p, nil)
-	vlist(list, 6)
-	local infoLbl = txt(p, "", { size = 14 })
-	local goBtn
-	local function refresh()
-		local n = #order
-		if n < 3 then
-			infoLbl.Text = n .. " titre" .. (n > 1 and "s" or "") .. " choisi" .. (n > 1 and "s" or "") .. ". Il en faut au moins 3."
-		else
-			infoLbl.Text = (n >= 7 and "Album" or "EP") .. " de " .. n .. " titres."
-		end
-		if goBtn then
-			goBtn.BackgroundTransparency = n < 3 and 0.55 or 0
-		end
-	end
-	for _, s in state.songs do
-		if not s.inAlb then
-			local b = new("TextButton", {
-				Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundColor3 = COL.card2,
-				Text = "", AutoButtonColor = true,
-			})
-			corner(b, 12)
-			local st = stroke(b):FindFirstChildOfClass("UIStroke")
-			pad(b, 10, 12)
-			txt(b, "<b>" .. esc(s.t) .. "</b>  " .. muteSpan("qualité " .. s.q .. " · " .. (s.out and "déjà sorti en single" or "inédit")), { rich = true })
-			b.Activated:Connect(function()
-				if sel[s.id] then
-					sel[s.id] = nil
-					table.remove(order, table.find(order, s.id))
-					st.Color, st.Thickness = COL.line, 1
-				else
-					sel[s.id] = true
-					table.insert(order, s.id)
-					st.Color, st.Thickness = COL.acc, 2
+			A.chart, A.streamTop = nil, nil
+			loader.finish(function()
+				A.pending = false
+				local function after()
+					A.holdCer = false
+					A.checkCeremony()
 				end
-				refresh()
-			end)
-		end
-	end
-	local r = box(p, UDim2.new(1, 0, 0, 48))
-	hlist(r, 10)
-	btn(r, "Annuler", {}, function()
-		ov:Destroy()
-	end)
-	goBtn = btn(r, "Sortir le projet", { bg = COL.acc }, function()
-		if #order < 3 then
-			toast("Choisis au moins 3 titres.")
-			return
-		end
-		ov:Destroy()
-		call("project", { title = tb.Text, ids = order })
-	end)
-	refresh()
-end
-
----------------------------------------------------------------- Studio
-local function renderStudio()
-	local S = state
-	if not featById(draft.ft or "") then
-		draft.ft = nil
-	end
-	local c = card(content, 10)
-	h2(c, "Studio")
-	small(c, "Tu ne paies qu'une fois l'enregistrement terminé.")
-	txt(c, "Titre", { w = "black" })
-	local tr = box(c, UDim2.new(1, 0, 0, 48))
-	hlist(tr, 8)
-	local tIn = new("TextBox", {
-		Parent = tr, Text = draft.t, ClearTextOnFocus = false, Size = UDim2.new(1, -138, 1, 0),
-		BackgroundColor3 = COL.card2, TextColor3 = COL.ink, TextSize = 17, FontFace = font(), TextXAlignment = LEFT,
-		PlaceholderText = "Titre du son", PlaceholderColor3 = COL.mute,
-	})
-	corner(tIn, 14)
-	stroke(tIn)
-	pad(tIn, 0, 14)
-	tIn:GetPropertyChangedSignal("Text"):Connect(function()
-		local cl = D.clip(tIn.Text, 30)
-		if cl ~= tIn.Text then
-			tIn.Text = cl
-		end
-		draft.t = cl
-	end)
-	btn(tr, "Au hasard", { sz = UDim2.new(0, 130, 1, 0), auto = Enum.AutomaticSize.None }, function()
-		draft.t = randomTitle()
-		tIn.Text = draft.t
-	end)
-	txt(c, "Style", { w = "black" })
-	chips(c, D.GENRES, draft.g, function(g)
-		draft.g = g
-		render(true)
-	end)
-	txt(c, "Thème", { w = "black" })
-	chips(c, D.THEMES, draft.th, function(t)
-		draft.th = t
-		render(true)
-	end)
-	local function priced(list)
-		local r = {}
-		for _, x in list do
-			table.insert(r, { n = x.n, price = x.c > 0 and eur(x.c) or "Gratuit" })
-		end
-		return r
-	end
-	txt(c, "Studio", { w = "black" })
-	options(c, priced(D.STUDIOS), draft.st, function(i)
-		draft.st = i
-		render(true)
-	end)
-	txt(c, "Production", { w = "black" })
-	options(c, priced(D.PRODS), draft.pr, function(i)
-		draft.pr = i
-		render(true)
-	end)
-	txt(c, "Featuring", { w = "black" })
-	local fl, cur = { { n = "Personne", price = "Gratuit" } }, 1
-	for i, f in S.feats do
-		table.insert(fl, { n = f.n .. " · " .. f.g, price = eur(f.c) })
-		if f.id == draft.ft then
-			cur = i + 1
-		end
-	end
-	options(c, fl, cur, function(i)
-		draft.ft = i > 1 and S.feats[i - 1].id or nil
-		render(true)
-	end)
-	local pot, cost = draftPot(), draftCost()
-	local pr = box(c, UDim2.new(1, 0, 0, 22))
-	txt(pr, "Potentiel", { w = "black", sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
-	local pv = txt(pr, pot .. " / 100", { w = "bold", ax = RIGHT, sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
-	pv.Position = UDim2.fromScale(0.5, 0)
-	local _, inner = bar(c, pot / 100, COL.white, UDim2.new(1, 0, 0, 12))
-	new("UIGradient", { Parent = inner, Color = ColorSequence.new(COL.mint, COL.acc) })
-	btn(c, cost > 0 and ("Enregistrer · " .. eur(cost)) or "Enregistrer · gratuit", {
-		main = true, disabled = S.money < cost, why = "Pas assez d'argent.",
-	}, startRecording)
-
-	-- Sons prêts
-	local dc = card(content)
-	local hdr = box(dc, UDim2.new(1, 0, 0, 46))
-	txt(hdr, "Sons prêts", { size = 19, w = "black", sz = UDim2.new(0.45, 0, 1, 0), auto = Enum.AutomaticSize.None })
-	local avail = 0
-	for _, s in S.songs do
-		if not s.inAlb then
-			avail += 1
-		end
-	end
-	local pb = btn(hdr, "Créer un EP / album", { disabled = avail < 3, why = "Il faut au moins 3 sons hors album." }, openProject)
-	pb.AnchorPoint, pb.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
-	local any = false
-	for _, s in S.songs do
-		if not s.out then
-			any = true
-			local r = itemRow(dc, s.q, "<b>" .. esc(s.t) .. "</b>" .. (s.feat and ("\n" .. muteSpan("feat. " .. esc(s.feat), 14)) or "") .. "\n" .. muteSpan(esc(s.genre) .. " · " .. esc(s.th), 14), 112)
-			btn(r, "Sortir en single", { sz = UDim2.new(0, 112, 0, 46), auto = Enum.AutomaticSize.None, size = 13, wrap = true, padX = 4 }, function()
-				call("release", { id = s.id })
-			end)
-		end
-	end
-	if not any then
-		small(dc, "Aucun son en attente.")
-	end
-
-	local ac = card(content)
-	h3(ac, "Albums et EP")
-	if #S.albums == 0 then
-		small(ac, "Regroupe au moins 3 sons pour sortir un EP.")
-	end
-	for i = #S.albums, 1, -1 do
-		local a = S.albums[i]
-		local r = itemRow(ac, a.q, "<b>" .. esc(a.t) .. "</b>  " .. muteSpan(a.ty, 13) .. "\n" .. muteSpan(a.n .. " titres · sem. " .. a.rel .. " · meilleure place " .. (a.pp and ("n°" .. a.pp) or "—"), 14), 80)
-		txt(r, "<b>" .. fmt(a.tot) .. "</b>\n" .. muteSpan("ventes"), { rich = true, ax = RIGHT, sz = UDim2.new(0, 80, 0, 0) })
-	end
-
-	local oc = card(content)
-	h3(oc, "Tes singles")
-	local outAny = false
-	for i = #S.songs, 1, -1 do
-		local s = S.songs[i]
-		if s.out then
-			outAny = true
-			local meta = "Sem. " .. s.rel .. " · meilleure place " .. (s.pp and ("n°" .. s.pp) or "—") .. ((s.wk or 0) > 0 and (" · " .. s.wk .. " sem. au Hot 100") or "")
-			local r = itemRow(oc, s.q, "<b>" .. esc(s.t) .. "</b>" .. (s.single and "" or ("  " .. muteSpan("album", 12))) .. "\n" .. muteSpan(meta, 14), 80)
-			txt(r, "<b>" .. fmt(s.tot) .. "</b>\n" .. muteSpan("streams"), { rich = true, ax = RIGHT, sz = UDim2.new(0, 80, 0, 0) })
-		end
-	end
-	if not outAny then
-		small(oc, "Pas encore de sortie.")
-	end
-end
-
----------------------------------------------------------------- Charts
-local CT = {
-	{ "hot", "Hot 100" }, { "alb", "Top 200 albums" }, { "reg", "Régions" }, { "str", "Streaming" },
-	{ "sal", "Ventes" }, { "rad", "Radio" }, { "ye", "Fin d'année" },
-}
-local function loadCharts(tab, sub)
-	chTab, chSub = tab, sub
-	call("charts", { tab = tab, sub = sub })
-end
-local function renderCharts()
-	local c = card(content)
-	local keys, labels = {}, {}
-	for _, t in CT do
-		table.insert(keys, t[1])
-		labels[t[1]] = t[2]
-	end
-	chips(c, keys, chTab, function(k)
-		loadCharts(k, nil)
-	end, function(k)
-		return labels[k]
-	end)
-	local data = chartData
-	if not data or data.tab ~= chTab then
-		small(c, "Chargement des charts…")
-		return
-	end
-	if #data.subs > 0 then
-		local ks, ls = {}, {}
-		for _, s in data.subs do
-			table.insert(ks, s.k)
-			ls[s.k] = s.l
-		end
-		chips(c, ks, data.sub, function(k)
-			loadCharts(chTab, k)
-		end, function(k)
-			return ls[k]
-		end)
-	end
-	h2(c, data.title)
-	small(c, data.note)
-	if data.mine ~= "" then
-		txt(c, data.mine, { size = 14 })
-	end
-	local list = box(c, nil)
-	vlist(list, 0)
-	for i, r in data.rows do
-		if r.h then
-			local h = h3(list, r.h)
-			pad(h, 14, 0, 6, 0)
-			continue
-		end
-		local row = new("Frame", {
-			Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y,
-			BackgroundColor3 = r.me and COL.acc or COL.card2,
-			BackgroundTransparency = r.me and 0.75 or (i % 2 == 0 and 0.4 or 1),
-		})
-		corner(row, 8)
-		pad(row, 7, 6)
-		hlist(row, 6)
-		txt(row, tostring(r.p), { w = "black", size = 18, sz = UDim2.new(0, 38, 0, 0) })
-		txt(row, r.m, { w = "bold", size = 12, sz = UDim2.new(0, 40, 0, 0), color = r.mc == "up" and COL.mint or r.mc == "down" and COL.acc or r.mc == "gold" and COL.gold or COL.mute })
-		txt(row, "<b>" .. esc(r.t) .. "</b>\n" .. muteSpan(esc(r.a)), { rich = true, size = 15, sz = UDim2.new(1, -(38 + 40 + 96 + 18), 0, 0) })
-		txt(row, r.r, { size = 12, color = COL.mute, ax = RIGHT, sz = UDim2.new(0, 96, 0, 0) })
-	end
-end
-
----------------------------------------------------------------- Business
-local function renderBiz()
-	local S, F = state, state.fans
-	local L = S.label
-	local lc = card(content)
-	h2(lc, "Label")
-	if L then
-		txt(lc, "Sous contrat avec <b>" .. esc(L.n) .. "</b> jusqu'à la semaine " .. L.fin .. ".", { rich = true })
-		small(lc, string.format("Le label garde %d %% de tes revenus streaming et ventes. En échange : streams ×%s, beaucoup plus de radio, hype chaque semaine.", math.round(L.cut * 100), tostring(L.mult)))
-		btn(lc, "Rompre le contrat · " .. eur(S.breakCost), {}, function()
-			ask("Rompre le contrat ?", "Ça te coûte " .. eur(S.breakCost) .. ". Tu redeviens indépendant.", "Rompre", function()
-				call("breakLabel")
+				if res.state then
+					Overlays.recap(A, after)
+				else
+					after()
+				end
 			end)
 		end)
-	else
-		small(lc, "Indépendant : tu gardes 100 % de tes revenus, mais la radio te joue peu." .. (F < 1500 and " Les labels commencent à appeler vers 1 500 fans." or ""))
-	end
-	for _, o in S.offers do
-		local tier = o.tier == "major" and "Major" or o.tier == "mid" and "Label moyen" or "Indé"
-		local r = itemRow(lc, nil, "<b>" .. esc(o.n) .. "</b>  " .. muteSpan(tier) .. "\n" .. muteSpan(string.format("Avance %s · garde %d %% · %d semaines · streams ×%s · expire sem. %d", eur(o.adv), math.round(o.cut * 100), o.dur, tostring(o.mult), o.exp), 14), 90)
-		btn(r, "Signer", { sz = UDim2.new(0, 90, 0, 46), auto = Enum.AutomaticSize.None, disabled = L ~= nil }, function()
-			ask("Signer chez " .. o.n .. " ?", string.format("Tu touches %s tout de suite. Pendant %d semaines, le label garde %d %% de tes revenus streaming et ventes.", eur(o.adv), o.dur, math.round(o.cut * 100)), "Signer", function()
-				call("sign", { id = o.id })
-			end)
-		end)
-	end
-
-	local tc = card(content)
-	h2(tc, "Tournée")
-	local T = S.tour
-	if T then
-		txt(tc, "En tournée <b>" .. esc(T.v) .. "</b> en " .. D.RN[T.r] .. ".", { rich = true })
-		kv(tc, "Dates restantes", nil, tostring(T.left))
-		kv(tc, "Billets vendus", nil, int(T.sold))
-		kv(tc, "Recettes", nil, eur(T.rev))
-	else
-		tourDraft.r = tourDraft.r or S.home
-		local rf = S.fansR[tourDraft.r] or 0
-		if rf < D.VENUES[tourDraft.v].min then
-			tourDraft.v = 1
-		end
-		small(tc, "Choisis une région, une taille de salle et un prix. Chaque semaine joue jusqu'à 4 dates.")
-		chips(tc, D.RK, tourDraft.r, function(r)
-			tourDraft.r = r
-			render(true)
-		end, function(k)
-			return D.RN[k]
-		end)
-		local vs = {}
-		for _, v in D.VENUES do
-			table.insert(vs, { n = v.n, sub = int(v.cap) .. " places · " .. v.d .. " dates · " .. fmt(v.min) .. " fans requis", price = eur(v.c), disabled = rf < v.min })
-		end
-		options(tc, vs, tourDraft.v, function(i)
-			tourDraft.v = i
-			render(true)
-		end)
-		chips(tc, { 1, 2, 3 }, tourDraft.p, function(p)
-			tourDraft.p = p
-			render(true)
-		end, function(p)
-			return "Prix " .. string.lower(D.PRICES[p].n)
-		end)
-		local V = D.VENUES[tourDraft.v]
-		txt(tc, fmt(rf) .. " fans en " .. D.RN[tourDraft.r] .. " · billet à " .. eur(math.round(V.p * D.PRICES[tourDraft.p].m)), { size = 14 })
-		btn(tc, "Lancer la tournée · " .. eur(V.c), {
-			main = true, disabled = rf < V.min or S.money < V.c,
-			why = rf < V.min and "Pas assez de fans dans cette région." or "Pas assez d'argent.",
-		}, function()
-			call("tour", { r = tourDraft.r, v = tourDraft.v, p = tourDraft.p })
-		end)
-	end
-	if #S.tours > 0 then
-		local done = {}
-		for _, t in S.tours do
-			table.insert(done, t.v .. " " .. D.RN[t.r] .. " (" .. int(t.sold) .. " billets)")
-		end
-		small(tc, "Dernières tournées : " .. table.concat(done, ", "))
-	end
-
-	local mc = card(content)
-	h2(mc, "Merch")
-	small(mc, "Achète du stock, il se vend chaque semaine. Les vinyles et CD comptent dans les ventes de ton album.")
-	for _, it in S.merch do
-		local r = itemRow(mc, nil, "<b>" .. esc(it.n) .. "</b>\n" .. muteSpan(string.format("Coût %s · vendu %s · stock %s · vendus %s", eur(it.c), eur(it.p), int(it.st), int(it.so)), 14), 150)
-		local bx = box(r, UDim2.new(0, 150, 0, 46))
-		hlist(bx, 6)
-		for _, n in { 100, 1000 } do
-			btn(bx, "+" .. n, { sz = UDim2.new(0.5, -3, 1, 0), auto = Enum.AutomaticSize.None, size = 14, disabled = S.money < it.c * n, why = "Pas assez d'argent.", padX = 2 }, function()
-				call("merch", { k = it.k, n = n })
-			end)
-		end
-	end
-
-	local wc = card(content)
-	h2(wc, "Trophées")
-	if #S.awards > 0 then
-		txt(wc, tostring(#S.awards) .. " trophée" .. (#S.awards > 1 and "s" or ""), { size = 26, w = "black", color = COL.gold })
-		for _, a in S.awards do
-			txt(wc, "• " .. a.c .. " · an " .. a.y, { size = 15 })
-		end
-	else
-		small(wc, "Les Platines d'Or ont lieu chaque année en semaine 6. Les nominations viennent du bilan de l'année précédente.")
-	end
-end
-
----------------------------------------------------------------- Joueurs
-local function renderBoard()
-	local c = card(content)
-	h2(c, "Joueurs")
-	if not boardData then
-		small(c, "Chargement du classement…")
-	else
-		small(c, boardData.note)
-		if #boardData.rows == 0 then
-			small(c, "Personne encore. Sois le premier : passe une semaine.")
-		end
-		for i, r in boardData.rows do
-			local row = new("Frame", {
-				Parent = c, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y,
-				BackgroundColor3 = r.me and COL.acc or COL.card2, BackgroundTransparency = r.me and 0.75 or (i % 2 == 0 and 0.4 or 1),
-			})
-			corner(row, 8)
-			pad(row, 8, 6)
-			hlist(row, 6)
-			txt(row, tostring(i), { w = "black", size = 18, sz = UDim2.new(0, 34, 0, 0) })
-			local meta = string.format("%s · sem. %d · Hot 100 %s · %d trophée(s)", esc(r.genre), r.week or 1, (r.peak or 0) > 0 and ("n°" .. r.peak) or "—", r.awards or 0)
-			txt(row, "<b>" .. esc(r.artist) .. "</b>\n" .. muteSpan(meta), { rich = true, size = 15, sz = UDim2.new(1, -(34 + 100 + 12), 0, 0) })
-			txt(row, fmt(r.fans) .. " fans", { size = 13, color = COL.mute, ax = RIGHT, sz = UDim2.new(0, 100, 0, 0) })
-		end
-	end
-	local pc = card(content)
-	h3(pc, "Partie")
-	small(pc, saveMode == "online" and "Ta partie est sauvegardée en ligne : tu la retrouves sur tous tes appareils."
-		or saveMode == "error" and "Ta sauvegarde n'a pas pu être lue : rien ne sera écrasé pendant cette session. Reviens plus tard."
-		or "La sauvegarde est désactivée sur ce serveur (DataStores indisponibles).")
-	btn(pc, "Recommencer une carrière", {}, function()
-		ask("Recommencer ?", "Ta carrière actuelle sera remplacée. Ta ligne au classement sera mise à jour avec la nouvelle.", "Recommencer", function()
-			mk.name = ""
-			call("reset")
-		end)
-	end)
-end
-
----------------------------------------------------------------- cérémonie
-function showCeremony()
-	local c = state.cer
-	cerOpen = true
-	local ov, p = overlay()
-	small(p, "Cérémonie annuelle")
-	txt(p, "Les Platines d'Or, an " .. c.y, { size = 28, w = "black" })
-	if c.won > 0 then
-		txt(p, "Tu repars avec " .. c.won .. " trophée" .. (c.won > 1 and "s" or "") .. " !", { w = "bold", color = COL.gold })
-	else
-		small(p, "Pas de trophée cette fois. Vise plus haut l'an prochain.")
-	end
-	for _, k in c.cats do
-		line(p)
-		txt(p, k.n, { w = "black" })
-		for i, n in k.noms do
-			local s = "• " .. n.t .. ((n.a and n.a ~= "") and (" · " .. n.a) or "") .. (i == k.win and " : gagnant" or "")
-			txt(p, s, { size = 15, w = i == k.win and "black" or nil, color = i == k.win and COL.gold or (n.me and COL.mint or COL.ink) })
-		end
-	end
-	btn(p, "Continuer", { main = true }, function()
-		ov:Destroy()
-		cerOpen = false
-		call("cerSeen")
 	end)
 end
 
 ---------------------------------------------------------------- navigation et rendu
-local function go(v)
-	view = v
-	content.CanvasPosition = Vector2.zero
-	if v == "Charts" then
-		loadCharts(chTab, chSub)
-	elseif v == "Board" then
-		call("board")
+local lastView
+function A.go(v)
+	if v == A.view and v == "Phone" and A.app then
+		A.app = nil
 	end
-	render(false)
+	A.view = v
+	if v == "Board" then
+		A.call("board")
+	end
+	A.render(false)
 end
 
-for _, t in TABS do
-	local b = new("TextButton", {
-		Parent = nav, Size = UDim2.new(0.2, 0, 1, 0), BackgroundTransparency = 1, RichText = true,
-		Text = t[2] .. "\n" .. t[3], TextSize = 13, FontFace = font("bold"), TextColor3 = COL.mute, ZIndex = 3,
-	})
-	navBtns[t[1]] = b
-	b.Activated:Connect(function()
-		go(t[1])
-	end)
+function A.openApp(name)
+	A.app = name
+	A.render(false)
 end
 
-function render(keepScroll)
-	local pos = content.CanvasPosition
-	for _, ch in content:GetChildren() do
+local function moveNav()
+	local cur = navBtns[A.view]
+	if not cur then
+		return
+	end
+	T.tween(navInd, 0.45, { Position = UDim2.fromScale((cur.i - 0.5) / 5, 0.5) }, Enum.EasingStyle.Back)
+	for k, nb in navBtns do
+		nb.lb.TextColor3 = (k == A.view) and C.white or C.mute
+	end
+end
+
+function A.render(keep)
+	local pos = page.CanvasPosition
+	for _, ch in page:GetChildren() do
 		if ch:IsA("GuiObject") then
 			ch:Destroy()
 		end
 	end
-	table.clear(spinning)
-	heroDisc = nil
-	ORD = 0
-	local inGame = hasGame == true and state ~= nil
-	top.Visible, nav.Visible = inGame, inGame
-	content.Position = UDim2.new(0, 0, 0, inGame and TOP_H or 0)
-	content.Size = UDim2.new(1, 0, 1, inGame and -(TOP_H + NAV_H) or 0)
-	if hasGame == nil then
-		txt(content, "Chargement de ta partie…", { color = COL.mute, ax = CENTER })
+	for _, ch in float:GetChildren() do
+		ch:Destroy()
+	end
+	K.resetOrder()
+	local inGame = A.hasGame == true and A.state ~= nil
+	local appMode = inGame and A.view == "Phone" and A.app ~= nil
+	header.Visible = inGame and not appMode
+	nav.Visible = inGame
+	page.Position = UDim2.new(0, 0, 0, (inGame and not appMode) and HEADER_H or 0)
+	page.Size = UDim2.new(1, 0, 1, -((inGame and not appMode) and HEADER_H or 0))
+	pagePad.PaddingLeft = UDim.new(0, appMode and 0 or 14)
+	pagePad.PaddingRight = UDim.new(0, appMode and 0 or 14)
+	pagePad.PaddingTop = UDim.new(0, appMode and 0 or 6)
+	if A.hasGame == nil then
+		K.text(page, "Chargement de ta carrière…", { color = C.mute, ax = K.CENTER })
 		return
 	end
 	if not inGame then
-		renderMake()
+		Pages.Make(A)
 	else
-		local S = state
-		draft.g = draft.g or S.genre
-		if draft.t == "" then
-			draft.t = randomTitle()
+		local S = A.state
+		dateChip.Text = "An " .. D.year(S.week) .. " · S" .. D.woy(S.week)
+		moneyChip.Text = D.eur(S.money)
+		saveChip.Text = A.save == "online" and "☁️" or (A.save == "error" and "⚠️" or "💾")
+		A.draft.g = A.draft.g or S.genre
+		if A.draft.t == "" then
+			A.draft.t = A.randomTitle()
 		end
-		sYear.Text = "An " .. D.year(S.week)
-		tWeek.Text = "Sem. " .. D.woy(S.week)
-		sMoney.Text = eur(S.money)
-		sFans.Text = fmt(S.fans)
-		sEnergy.Size = UDim2.new(math.clamp(S.energy / 100, 0, 1), 0, 1, 0)
-		syncLbl.Text = saveMode == "online" and "Sauvegardé en ligne" or saveMode == "error" and "Sauvegarde en pause" or "Sans sauvegarde"
-		for k, b in navBtns do
-			b.TextColor3 = (k == view) and COL.acc or COL.mute
-		end
-		if view == "Home" then
-			renderHome()
-		elseif view == "Studio" then
-			renderStudio()
-		elseif view == "Charts" then
-			renderCharts()
-		elseif view == "Biz" then
-			renderBiz()
+		if A.view == "Home" then
+			Pages.Home(A)
+		elseif A.view == "Studio" then
+			Studio.page(A)
+		elseif A.view == "Phone" then
+			Apps.render(A)
+		elseif A.view == "Biz" then
+			Pages.Biz(A)
 		else
-			renderBoard()
+			Pages.Board(A)
 		end
+		moveNav()
 	end
-	if keepScroll then
+	local key = tostring(A.view) .. tostring(A.app)
+	if keep and key == lastView then
 		task.spawn(function()
 			RunService.Heartbeat:Wait()
-			content.CanvasPosition = pos
+			page.CanvasPosition = pos
 		end)
+	else
+		page.CanvasPosition = Vector2.zero
+		local base = page.Position
+		page.Position = base + UDim2.new(0, 0, 0, 18)
+		T.tween(page, 0.35, { Position = base })
 	end
+	lastView = key
 end
 
--- Animations : vinyles de l'interface et vinyle géant du décor
+---------------------------------------------------------------- mise à l'échelle
+local function relayout()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local vs = gui.AbsoluteSize
+	if vs.Y < 10 then
+		vs = cam.ViewportSize
+	end
+	local s = math.clamp(vs.Y / 800, 0.55, 1)
+	rootScale.Scale = s
+	root.Size = UDim2.fromScale(1 / s, 1 / s)
+	shell.Size = UDim2.new(0, math.min(480, vs.X / s), 1, 0)
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
+relayout()
+
+---------------------------------------------------------------- animations
+local blur = Instance.new("BlurEffect")
+blur.Size = 14
+blur.Parent = workspace.CurrentCamera
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	blur.Parent = workspace.CurrentCamera
+end)
+
 local worldVinyl, worldBase
 RunService.RenderStepped:Connect(function()
 	local t = os.clock()
-	for _, g in spinning do
+	for i = #K.spinning, 1, -1 do
+		local g = K.spinning[i]
 		if g.Parent then
-			g.Rotation = (t * 72) % 360
+			g.Rotation = (t * 60) % 360
+		else
+			table.remove(K.spinning, i)
 		end
+	end
+	for _, b in blobs do
+		b.f.Position = UDim2.fromScale(b.x + math.sin(t * 0.12 + b.ph) * 0.06, b.y + math.cos(t * 0.1 + b.ph) * 0.05)
 	end
 	if not worldVinyl then
 		local w = workspace:FindFirstChild("PlatineWorld")
@@ -3025,9 +2488,2704 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
-render(false)
-call("init")
+---------------------------------------------------------------- démarrage
+A.render(false)
+Overlays.splash(A)
+A.call("init")
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Apps</string><ProtectedString name="Source"><![CDATA[-- Platine : le téléphone et ses applis (Bloxboard, Wavely, Critiques, Discographie, Pulse).
+local T = require(script.Parent:WaitForChild("Theme"))
+local K = require(script.Parent:WaitForChild("Kit"))
+local C, new = T.C, K.new
+
+local Ap = {}
+
+local function hex(h)
+	return Color3.fromHex(h)
+end
+local APPS = {
+	{ "bloxboard", "Bloxboard", "📈", ColorSequence.new(hex("111114"), hex("FF5A3C")) },
+	{ "wavely", "Wavely", "🎧", ColorSequence.new(hex("34D399"), hex("0F766E")) },
+	{ "critics", "Critiques", "⭐", ColorSequence.new(hex("FDE68A"), hex("D97706")) },
+	{ "disco", "Discographie", "💿", ColorSequence.new(hex("F1F5F9"), hex("64748B")) },
+	{ "pulse", "Pulse", "💬", ColorSequence.new(hex("FF3D8B"), hex("8B5CF6")) },
+	{ "news", "Actus", "📰", ColorSequence.new(hex("818CF8"), hex("312E81")) },
+}
+
+local function certKind(label)
+	if not label then
+		return nil
+	end
+	return label:find("Diamant") and "dia" or label:find("Platine") and "plat" or "gold"
+end
+local function scoreText(sc)
+	return (string.gsub(string.format("%.1f", sc), "%.", ","))
+end
+
+-- Barre d'en-tête d'une appli
+local function appBar(A, title, o)
+	o = o or {}
+	local bar = new("Frame", {
+		Parent = A.page, Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = o.bg or C.bg0, BackgroundTransparency = o.bgT or 0.2,
+	})
+	K.pad(bar, 10, 14)
+	local back = K.button(bar, "‹", { sz = UDim2.new(0, 44, 0, 44), padX = 0, size = 26 }, function()
+		A.app = nil
+		A.render(false)
+	end)
+	if o.light then
+		back.BackgroundColor3, back.BackgroundTransparency, back.TextColor3 = C.white, 0.85, C.white
+	end
+	local t = K.text(bar, title, { size = 22, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, -120, 1, 0), auto = K.NONE, color = o.color })
+	t.Position = UDim2.new(0, 60, 0, 0)
+	if o.seq then
+		t.TextColor3 = C.white
+		K.grad(t, o.seq, 0)
+	end
+	return bar
+end
+
+-- Conteneur avec marges (le mode appli retire celles de la page)
+local function body(A, gap)
+	local b = K.box(A.page, nil)
+	K.pad(b, 4, 14, 0, 14)
+	K.vlist(b, gap or 12)
+	return b
+end
+
+---------------------------------------------------------------- écran d'accueil du téléphone
+local function home(A)
+	local D, S, page = A.D, A.state, A.page
+	local b = body(A, 16)
+	K.title(b, "Applis", 30)
+	-- Widget Bloxboard
+	local w = new("TextButton", { Parent = b, Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = C.white, AutoButtonColor = false, Text = "" })
+	K.corner(w, 26)
+	K.grad(w, ColorSequence.new(hex("1A1A1F"), hex("3B1D2A")), 30)
+	K.stroke(w, C.white, 1, 0.8)
+	K.pad(w, 18)
+	K.vlist(w, 4)
+	K.text(w, "BLOXBOARD  " .. K.span("● EN DIRECT", T.HEX.coral, 11), { rich = true, size = 13, w = "heavy", color = C.white })
+	local headline = "Passe une semaine pour lancer le Bloxboard."
+	for _, n in S.news do
+		if n.k == "n1" then
+			headline = n.t
+			break
+		end
+	end
+	K.text(w, headline, { size = 18, w = "heavy" })
+	K.text(w, S.top and S.top.pos <= 100 and ("Ton meilleur titre : n°" .. S.top.pos .. " au Hot 100") or "Aucun de tes titres au Hot 100 pour l'instant", { size = 13, w = "bold", color = C.mute })
+	K.press(w)
+	w.Activated:Connect(function()
+		A.chTab = "hot"
+		A.openApp("bloxboard")
+	end)
+	-- Grille d'applis
+	local g = K.grid(b, 3, 112, 12)
+	for _, ap in APPS do
+		local cell = new("TextButton", { Parent = g, BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
+		local ic = new("TextLabel", {
+			Parent = cell, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 4), Size = UDim2.new(0, 76, 0, 76),
+			BackgroundColor3 = C.white, Text = ap[3], TextSize = 36, FontFace = T.font("bold"),
+		})
+		K.corner(ic, 22)
+		K.grad(ic, ap[4], 135)
+		K.stroke(ic, C.white, 1, 0.75)
+		local lb = K.text(cell, ap[2], { size = 13, w = "bold", ax = K.CENTER, sz = UDim2.new(1, 0, 0, 18), auto = K.NONE, wrap = false })
+		lb.Position = UDim2.new(0, 0, 0, 88)
+		if ap[1] == "pulse" and #S.feed > 0 and S.feed[1].w >= S.week - 1 then
+			local dot = new("Frame", { Parent = ic, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.new(0, 16, 0, 16), BackgroundColor3 = C.red })
+			K.round(dot)
+		end
+		K.press(cell)
+		cell.Activated:Connect(function()
+			if ap[1] == "news" then
+				A.chTab = "news"
+				A.openApp("bloxboard")
+			else
+				A.openApp(ap[1])
+			end
+		end)
+	end
+	K.small(b, "Astuce : le Bloxboard se met à jour à chaque passage de semaine.", C.dim)
+end
+
+---------------------------------------------------------------- Bloxboard (magazine clair)
+local CHARTS = {
+	{ "news", "Actus" }, { "hot", "Hot 100" }, { "alb", "Bloxboard 200" }, { "art", "Artist 100" },
+	{ "reg", "Global" }, { "str", "Streaming" }, { "sal", "Ventes" }, { "rad", "Radio" }, { "ye", "Fin d'année" },
+}
+local MOVE_COL = { up = hex("16A34A"), down = hex("DC2626"), new = hex("FF5A3C"), gold = hex("CA8A04"), mute = hex("9CA3AF") }
+
+local function loadChart(A, tab, sub)
+	A.chTab, A.chSub = tab, sub
+	if tab == "news" then
+		A.render(true)
+		return
+	end
+	A.chartLoading, A.chartErr = true, false
+	A.call("charts", { tab = tab, sub = sub }, function(res)
+		A.chartLoading = false
+		A.chartErr = res.chart == nil
+	end)
+end
+
+local function bloxboard(A)
+	local D, S = A.D, A.state
+	-- Bandeau
+	local mast = new("Frame", { Parent = A.page, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = K.AUTO_Y, BackgroundColor3 = C.ink2 })
+	K.pad(mast, 12, 14, 14, 14)
+	K.vlist(mast, 10)
+	local top = K.box(mast, UDim2.new(1, 0, 0, 44))
+	local back = K.button(top, "‹", { sz = UDim2.new(0, 44, 0, 44), padX = 0, size = 26 }, function()
+		A.app = nil
+		A.render(false)
+	end)
+	back.BackgroundTransparency = 0.85
+	local logo = K.text(top, 'BLOXBOARD<font color="#FF5A3C">.</font>', { rich = true, size = 30, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, -110, 1, 0), auto = K.NONE, color = C.white })
+	logo.Position = UDim2.new(0, 55, 0, 0)
+	K.text(mast, K.upper("Semaine " .. D.woy(math.max(1, S.week - 1)) .. " · An " .. D.year(math.max(1, S.week - 1)) .. " · les classements officiels de Platine"), { size = 11, w = "heavy", color = hex("9CA3AF"), ax = K.CENTER })
+	K.chipScroll(mast, CHARTS, A.chTab, function(k)
+		loadChart(A, k, nil)
+	end)
+
+	local paper = new("Frame", { Parent = A.page, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = K.AUTO_Y, BackgroundColor3 = C.paper })
+	K.pad(paper, 16, 14, 24, 14)
+	K.vlist(paper, 8)
+
+	if A.chTab == "news" then
+		K.text(paper, "Actus", { size = 30, w = "heavy", color = C.ink2 })
+		K.text(paper, "Ce qui fait bouger les classements", { size = 14, color = C.mute2 })
+		if #S.news == 0 then
+			K.text(paper, "Pas encore d'actus : passe une semaine.", { size = 15, color = C.mute2 })
+		end
+		local lastW
+		for _, n in S.news do
+			if n.w ~= lastW then
+				lastW = n.w
+				K.text(paper, K.upper("Semaine " .. D.woy(n.w) .. " · An " .. D.year(n.w)), { size = 12, w = "heavy", color = C.coral })
+			end
+			local card = new("Frame", { Parent = paper, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = K.AUTO_Y, BackgroundColor3 = C.white })
+			K.corner(card, 14)
+			K.pad(card, 12, 14)
+			local icon = ({ n1 = "👑", debut = "🚀", gain = "📈", alb = "💿", art = "⭐", me = "🎤", cert = "🏅" })[n.k] or "📰"
+			K.text(card, icon .. "  " .. K.esc(n.t), { rich = true, size = 15, w = n.k == "me" and "heavy" or "med", color = C.ink2 })
+		end
+		return
+	end
+
+	local data = A.chart
+	if not data or data.tab ~= A.chTab then
+		if A.chartErr then
+			K.text(paper, "Impossible de charger ce classement.", { size = 15, color = C.mute2 })
+			K.button(paper, "Réessayer", { style = "light" }, function()
+				loadChart(A, A.chTab, A.chSub)
+			end)
+		else
+			if not A.chartLoading then
+				task.defer(loadChart, A, A.chTab, A.chSub)
+			end
+			K.text(paper, "Chargement…", { size = 15, color = C.mute2 })
+		end
+		return
+	end
+	if #data.subs > 0 then
+		local items = {}
+		for _, s in data.subs do
+			table.insert(items, { s.k, s.l })
+		end
+		K.chipScroll(paper, items, data.sub, function(k)
+			loadChart(A, A.chTab, k)
+		end, { light = true })
+	end
+	K.text(paper, data.title, { size = 30, w = "heavy", color = C.ink2 })
+	K.text(paper, data.note, { size = 13, color = C.mute2 })
+	if data.mine ~= "" then
+		K.text(paper, "🎤 " .. data.mine, { size = 14, w = "bold", color = C.coral })
+	end
+
+	for i, r in data.rows do
+		if r.h then
+			K.text(paper, r.h, { size = 22, w = "heavy", color = C.ink2 })
+			continue
+		end
+		if i == 1 and r.p == 1 and data.tab ~= "ye" then
+			-- Numéro 1 en vedette
+			local hero = new("Frame", { Parent = paper, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = K.AUTO_Y, BackgroundColor3 = C.ink2 })
+			K.corner(hero, 18)
+			K.pad(hero, 14)
+			K.hlist(hero, 14)
+			K.cover(hero, r.t, 108, { D = D, radius = 14 })
+			local col = K.box(hero, UDim2.new(1, -122, 0, 0))
+			K.vlist(col, 4)
+			K.text(col, "N°1" .. (r.m ~= "" and ("  " .. K.span(r.m, "#FF5A3C", 13)) or ""), { rich = true, size = 34, w = "heavy", color = C.white })
+			K.text(col, r.t, { size = 19, w = "heavy", color = C.white })
+			K.text(col, r.a, { size = 14, w = "med", color = hex("D1D5DB") })
+			if r.wk then
+				K.text(col, (r.wk or 1) .. " sem. au classement · " .. r.r, { size = 12, w = "bold", color = hex("9CA3AF") })
+			else
+				K.text(col, r.r, { size = 12, w = "bold", color = hex("9CA3AF") })
+			end
+			if r.me then
+				K.badge(col, "C'EST TOI", C.coral, { solid = true })
+			end
+			continue
+		end
+		local row = new("Frame", {
+			Parent = paper, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = K.AUTO_Y,
+			BackgroundColor3 = r.me and hex("FFE4DC") or C.white,
+		})
+		K.corner(row, 12)
+		K.pad(row, 8, 10)
+		K.hlist(row, 10)
+		if r.me then
+			local accent = new("Frame", { Parent = row, Size = UDim2.new(0, 4, 0, 44), BackgroundColor3 = C.coral, LayoutOrder = 0 })
+			K.round(accent)
+		end
+		local rk = K.box(row, UDim2.new(0, 40, 0, 44))
+		local n = K.text(rk, tostring(r.p), { size = r.p < 100 and 24 or 19, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, 0, 0, 28), auto = K.NONE, color = C.ink2 })
+		if r.m ~= "" then
+			local m = K.text(rk, r.m, { size = 11, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, 0, 0, 14), auto = K.NONE, color = MOVE_COL[r.mc] or MOVE_COL.mute })
+			m.Position = UDim2.new(0, 0, 0, 28)
+		else
+			n.Size = UDim2.new(1, 0, 1, 0)
+		end
+		K.cover(row, r.t, 44, { D = D, radius = 8 })
+		local used = 40 + 44 + 10 * 3 + 76 + (r.me and 14 or 0)
+		K.text(row, "<b>" .. K.esc(r.t) .. "</b>\n" .. K.span(K.esc(r.a), T.HEX.mute2, 13), { rich = true, size = 15, color = C.ink2, sz = UDim2.new(1, -used, 0, 0) })
+		local right = r.pk and string.format("pic %d\n%d sem.", r.pk, r.wk or 1) or r.r
+		K.text(row, right, { size = 11, w = "bold", ax = K.RIGHT, color = C.mute2, sz = UDim2.new(0, 76, 0, 0) })
+	end
+end
+
+---------------------------------------------------------------- Wavely (streaming)
+local function wavely(A)
+	local D, S = A.D, A.state
+	appBar(A, "Wavely", { seq = T.MINTSEQ })
+	local b = body(A, 14)
+	local banner = K.glass(b, { gap = 4, pad = 20, transp = 0.2, tint = C.white })
+	K.grad(banner, ColorSequence.new(hex("10B981"), hex("064E3B")), 120)
+	K.text(banner, "✔ ARTISTE VÉRIFIÉ", { size = 12, w = "heavy", color = C.white })
+	K.text(banner, S.artist, { size = 38, w = "heavy" })
+	K.text(banner, D.int(S.ml) .. " auditeurs mensuels", { size = 15, w = "bold", color = hex("D1FAE5") })
+
+	K.header(b, "Populaires")
+	local mine = {}
+	for _, s in S.songs do
+		if s.out then
+			table.insert(mine, s)
+		end
+	end
+	table.sort(mine, function(x, y)
+		return x.w > y.w
+	end)
+	local list = K.glass(b, { gap = 4, pad = 10 })
+	if #mine == 0 then
+		K.small(list, "Sors un son pour apparaître sur Wavely.")
+	end
+	for i = 1, math.min(5, #mine) do
+		local s = mine[i]
+		K.row(list, {
+			left = function(r)
+				K.text(r, tostring(i), { size = 16, w = "heavy", color = C.mute, ax = K.CENTER, sz = UDim2.new(0, 18, 0, 0) })
+				K.cover(r, s.t, 44, { D = D, radius = 6 })
+			end,
+			lw = 18 + 12 + 44, rw = 90,
+			text = "<b>" .. K.esc(s.t) .. "</b>" .. (s.ex and "  🅴" or "") .. "\n" .. K.span(D.int(s.tot) .. " écoutes", T.HEX.mute, 13),
+			right = function(r)
+				K.text(r, "+" .. D.fmt(s.w), { size = 14, w = "heavy", color = C.mint, ax = K.RIGHT, sz = UDim2.new(0, 90, 0, 0) })
+			end,
+		})
+	end
+
+	if #S.albums > 0 then
+		K.header(b, "Discographie")
+		local sf = new("ScrollingFrame", {
+			Parent = b, Size = UDim2.new(1, 0, 0, 170), BackgroundTransparency = 1, CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X, ScrollBarThickness = 0,
+		})
+		K.hlist(sf, 12, Enum.VerticalAlignment.Top)
+		for i = #S.albums, 1, -1 do
+			local a = S.albums[i]
+			local cell = K.box(sf, UDim2.new(0, 120, 1, 0))
+			K.vlist(cell, 4)
+			K.cover(cell, a.t, 120, { D = D, radius = 10 })
+			K.text(cell, a.t, { size = 13, w = "heavy", wrap = false })
+			K.text(cell, a.ty .. " · sem. " .. a.rel, { size = 12, color = C.mute, wrap = false })
+		end
+	end
+
+	K.header(b, "Top 25 Monde")
+	local top = A.streamTop
+	local tl = K.glass(b, { gap = 4, pad = 10 })
+	if not top then
+		K.small(tl, "Chargement…")
+		if not A.streamLoading then
+			A.streamLoading = true
+			task.defer(function()
+				A.call("charts", { tab = "str" }, function(res)
+					A.streamLoading = false
+					if not res.chart then
+						A.streamTop = { rows = {} }
+					end
+				end)
+			end)
+		end
+	else
+		for i, r in top.rows do
+			if i > 25 then
+				break
+			end
+			K.row(tl, {
+				bgT = r.me and 0.85 or 1, bg = C.mint,
+				left = function(row)
+					K.text(row, tostring(r.p), { size = 15, w = "heavy", color = C.mute, ax = K.CENTER, sz = UDim2.new(0, 22, 0, 0) })
+					K.cover(row, r.t, 40, { D = D, radius = 6 })
+				end,
+				lw = 22 + 12 + 40, rw = 110,
+				text = "<b>" .. K.esc(r.t) .. "</b>\n" .. K.span(K.esc(r.a), T.HEX.mute, 13),
+				right = function(row)
+					K.text(row, r.r, { size = 12, w = "bold", color = C.mute, ax = K.RIGHT, sz = UDim2.new(0, 110, 0, 0) })
+				end,
+			})
+		end
+	end
+end
+
+---------------------------------------------------------------- Critiques
+local function scoreColor(sc)
+	return sc >= 8 and C.mint or sc >= 6.5 and C.gold or sc >= 5 and hex("FB923C") or C.red
+end
+
+local function critics(A)
+	local D, S = A.D, A.state
+	appBar(A, "Critiques", { seq = T.GOLDSEQ })
+	local b = body(A, 12)
+	local rev = {}
+	local sum = 0
+	for i = #S.songs, 1, -1 do
+		local s = S.songs[i]
+		if s.cr then
+			table.insert(rev, s)
+			sum += s.cr.sc
+		end
+	end
+	local head = K.glass(b, { gap = 4, pad = 20 })
+	K.label(head, "Note moyenne de la presse", C.gold)
+	if #rev > 0 then
+		local avg = sum / #rev
+		local r = K.box(head, UDim2.new(1, 0, 0, 60))
+		K.hlist(r, 10, Enum.VerticalAlignment.Bottom)
+		K.gradText(r, scoreText(avg), 56, T.GOLDSEQ, { sz = UDim2.new(0, 110, 1, 0), auto = K.NONE })
+		K.text(r, "/ 10 · " .. #rev .. " critique" .. (#rev > 1 and "s" or ""), { size = 16, w = "bold", color = C.mute, sz = UDim2.new(0, 200, 0, 30), auto = K.NONE })
+	else
+		K.small(head, "Aucune critique pour l'instant : la presse note chaque titre à sa sortie.")
+	end
+	for _, s in rev do
+		local card = K.glass(b, { gap = 8, pad = 16 })
+		local r = K.box(card, UDim2.new(1, 0, 0, 64))
+		K.hlist(r, 14)
+		local ring = new("Frame", { Parent = r, Size = UDim2.new(0, 64, 0, 64), BackgroundColor3 = scoreColor(s.cr.sc), BackgroundTransparency = 0.8 })
+		K.round(ring)
+		K.stroke(ring, scoreColor(s.cr.sc), 3, 0)
+		K.text(ring, scoreText(s.cr.sc), { size = 22, w = "heavy", ax = K.CENTER, sz = UDim2.fromScale(1, 1), auto = K.NONE, color = scoreColor(s.cr.sc) })
+		local col = K.box(r, UDim2.new(1, -78, 1, 0))
+		K.vlist(col, 2).VerticalAlignment = Enum.VerticalAlignment.Center
+		K.text(col, s.t, { size = 18, w = "heavy", wrap = false })
+		K.text(col, s.cr.o .. " · sem. " .. (s.rel or "?"), { size = 13, w = "bold", color = C.mute, wrap = false })
+		K.text(card, "« " .. s.cr.q .. " »", { size = 16, w = "med", color = hex("E5E7EB") })
+	end
+end
+
+---------------------------------------------------------------- Discographie (certifications)
+local function nextCert(D, units, album)
+	local k = album and 0.1 or 1
+	local steps = { { D.CERT_GOLD * k, "Or" }, { D.CERT_PLAT * k, "Platine" }, { D.CERT_DIA * k, "Diamant" } }
+	for _, st in steps do
+		if units < st[1] then
+			return st[1], st[2]
+		end
+	end
+	local n = math.floor(units / (D.CERT_DIA * k)) + 1
+	return n * D.CERT_DIA * k, n .. "× Diamant"
+end
+
+local function disco(A)
+	local D, S = A.D, A.state
+	appBar(A, "Discographie", { seq = ColorSequence.new(C.plat, hex("94A3B8")) })
+	local b = body(A, 12)
+	local counts = { gold = 0, plat = 0, dia = 0 }
+	for _, s in S.songs do
+		local k = certKind(s.cert)
+		if k then
+			counts[k] += 1
+		end
+	end
+	for _, a in S.albums do
+		local k = certKind(a.cert)
+		if k then
+			counts[k] += 1
+		end
+	end
+	local g = K.grid(b, 3, 96, 10)
+	for _, x in { { "gold", "Or", "💿", T.GOLDSEQ }, { "plat", "Platine", "💿", ColorSequence.new(C.white, hex("94A3B8")) }, { "dia", "Diamant", "💎", ColorSequence.new(C.dia, hex("2563EB")) } } do
+		local f = K.glass(g, { sz = UDim2.fromScale(1, 1), gap = 0, pad = 10, radius = 20 })
+		f:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+		K.text(f, x[3], { size = 24, ax = K.CENTER })
+		K.gradText(f, tostring(counts[x[1]]), 28, x[4], { ax = K.CENTER })
+		K.text(f, K.upper(x[2]), { size = 11, w = "heavy", color = C.mute, ax = K.CENTER })
+	end
+	K.segmented(b, { { "singles", "Singles" }, { "albums", "Albums & EP" } }, A.discTab, function(k)
+		A.discTab = k
+		A.render(true)
+	end)
+	local list = K.glass(b, { gap = 10, pad = 12 })
+	local items = {}
+	if A.discTab == "singles" then
+		for _, s in S.songs do
+			if s.out then
+				table.insert(items, { t = s.t, tot = s.tot, cert = s.cert, sub = (s.single and "Single" or "Titre d'album") .. " · pic " .. (s.pp and ("n°" .. s.pp) or "—"), album = false })
+			end
+		end
+	else
+		for _, a in S.albums do
+			table.insert(items, { t = a.t, tot = a.tot, cert = a.cert, sub = a.ty .. " · " .. a.n .. " titres · pic " .. (a.pp and ("n°" .. a.pp) or "—"), album = true })
+		end
+	end
+	table.sort(items, function(x, y)
+		return x.tot > y.tot
+	end)
+	if #items == 0 then
+		K.small(list, "Rien ici pour l'instant.")
+	end
+	for i, it in items do
+		if i > 1 then
+			K.line(list)
+		end
+		local r = K.box(list, UDim2.new(1, 0, 0, 56))
+		K.hlist(r, 12)
+		K.cover(r, it.t, 56, { D = D })
+		local col = K.box(r, UDim2.new(1, -68, 1, 0))
+		K.vlist(col, 3)
+		local tr = K.box(col, UDim2.new(1, 0, 0, 22))
+		K.text(tr, it.t, { size = 16, w = "heavy", wrap = false, sz = UDim2.new(1, -130, 1, 0), auto = K.NONE })
+		if it.cert then
+			local bd = K.certBadge(tr, it.cert, certKind(it.cert))
+			bd.AnchorPoint, bd.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+		end
+		K.text(col, it.sub .. " · " .. D.fmt(it.tot) .. (it.album and " ventes" or " streams"), { size = 12, color = C.mute, wrap = false })
+		local goal, name = nextCert(D, it.tot, it.album)
+		local bar = K.box(col, UDim2.new(1, 0, 0, 12))
+		K.progress(bar, it.tot / goal, { sz = UDim2.new(1, -120, 0, 6), seq = T.GOLDSEQ }).Position = UDim2.new(0, 0, 0.5, -3)
+		local nx = K.text(bar, "→ " .. name, { size = 11, w = "heavy", color = C.gold, ax = K.RIGHT, sz = UDim2.new(0, 112, 1, 0), auto = K.NONE })
+		nx.AnchorPoint, nx.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0)
+	end
+end
+
+---------------------------------------------------------------- Pulse (réseau social)
+local function pulse(A)
+	local D, S = A.D, A.state
+	appBar(A, "Pulse", { seq = T.SIGNATURE })
+	local b = body(A, 12)
+	local me = K.glass(b, { gap = 8, pad = 16 })
+	local r = K.box(me, UDim2.new(1, 0, 0, 56))
+	K.hlist(r, 12)
+	K.avatar(r, A.player.UserId, 56)
+	K.text(r, "<b>" .. K.esc(S.artist) .. "</b> " .. K.span("✔", T.HEX.dia) .. "\n" .. K.span(D.fmt(S.fans) .. " abonnés · " .. #S.feed .. " posts récents", T.HEX.mute, 13), { rich = true, size = 18, sz = UDim2.new(1, -68, 0, 0) })
+	if #S.feed == 0 then
+		K.small(b, "Le fil se remplit quand tu sors des sons et que le Bloxboard bouge.")
+	end
+	for _, p in S.feed do
+		local card = K.glass(b, { gap = 8, pad = 14, transp = p.me and 0.9 or 0.94 })
+		local h = K.box(card, UDim2.new(1, 0, 0, 40))
+		K.hlist(h, 10)
+		K.initial(h, p.n, 40)
+		K.text(h, "<b>" .. K.esc(p.n) .. "</b>" .. (p.v and (" " .. K.span("✔", T.HEX.dia)) or "") .. "\n" .. K.span(K.esc(p.u) .. " · sem. " .. D.woy(p.w), T.HEX.mute, 12), { rich = true, size = 15, sz = UDim2.new(1, -50, 0, 0) })
+		K.text(card, p.t, { size = 16 })
+		local f = K.box(card, UDim2.new(1, 0, 0, 20))
+		K.hlist(f, 18)
+		K.text(f, "❤️ " .. D.fmt(p.l), { size = 13, w = "bold", color = C.mute, sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
+		K.text(f, "🔁 " .. D.fmt(p.l / 7), { size = 13, w = "bold", color = C.mute, sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
+		K.text(f, "💬 " .. D.fmt(p.l / 23), { size = 13, w = "bold", color = C.mute, sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
+	end
+end
+
+function Ap.render(A)
+	if A.app == "bloxboard" then
+		bloxboard(A)
+	elseif A.app == "wavely" then
+		wavely(A)
+	elseif A.app == "critics" then
+		critics(A)
+	elseif A.app == "disco" then
+		disco(A)
+	elseif A.app == "pulse" then
+		pulse(A)
+	else
+		A.app = nil
+		home(A)
+	end
+end
+
+return Ap
 ]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">Kit</string><ProtectedString name="Source"><![CDATA[-- Platine : composants d'interface (verre dépoli, boutons pilule, pochettes, graphiques…).
+local T = require(script.Parent:WaitForChild("Theme"))
+local C = T.C
+
+local K = {}
+K.T = T
+
+local AUTO_Y, AUTO_X, NONE = Enum.AutomaticSize.Y, Enum.AutomaticSize.X, Enum.AutomaticSize.None
+K.AUTO_Y, K.AUTO_X, K.NONE = AUTO_Y, AUTO_X, NONE
+local LEFT, RIGHT, CENTER = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
+K.LEFT, K.RIGHT, K.CENTER = LEFT, RIGHT, CENTER
+
+---------------------------------------------------------------- bases
+local ORD = 0
+function K.resetOrder()
+	ORD = 0
+end
+function K.new(class, props)
+	local o = Instance.new(class)
+	local parent = props.Parent
+	props.Parent = nil
+	local isGui = o:IsA("GuiObject")
+	if isGui then
+		o.BorderSizePixel = 0
+		if props.LayoutOrder == nil then
+			ORD += 1
+			o.LayoutOrder = ORD
+		end
+	end
+	for k, v in props do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+local new = K.new
+
+-- Majuscules qui gèrent les accents français
+local ACC = { ["à"] = "À", ["â"] = "Â", ["ä"] = "Ä", ["é"] = "É", ["è"] = "È", ["ê"] = "Ê", ["ë"] = "Ë", ["î"] = "Î", ["ï"] = "Ï",
+	["ô"] = "Ô", ["ö"] = "Ö", ["ù"] = "Ù", ["û"] = "Û", ["ü"] = "Ü", ["ç"] = "Ç", ["œ"] = "Œ", ["æ"] = "Æ" }
+function K.upper(s)
+	return (string.gsub(string.upper(s), "[\195\197][\128-\191]", ACC))
+end
+
+function K.esc(s)
+	return (tostring(s or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
+end
+function K.span(s, color, size, weight)
+	local open = "<font"
+	if color then
+		open ..= ' color="' .. color .. '"'
+	end
+	if size then
+		open ..= ' size="' .. size .. '"'
+	end
+	if weight then
+		open ..= ' weight="' .. weight .. '"'
+	end
+	return open .. ">" .. s .. "</font>"
+end
+
+function K.corner(o, r)
+	new("UICorner", { Parent = o, CornerRadius = typeof(r) == "UDim" and r or UDim.new(0, r or 16) })
+	return o
+end
+function K.round(o)
+	return K.corner(o, UDim.new(0.5, 0))
+end
+function K.stroke(o, color, th, transp)
+	return new("UIStroke", {
+		Parent = o, Color = color or C.white, Thickness = th or 1, Transparency = transp or 0.86,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+function K.pad(o, t, r, b, l)
+	r = r or t
+	new("UIPadding", {
+		Parent = o, PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
+		PaddingBottom = UDim.new(0, b or t), PaddingLeft = UDim.new(0, l or r),
+	})
+	return o
+end
+function K.vlist(o, gap, halign)
+	return new("UIListLayout", {
+		Parent = o, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 10),
+		HorizontalAlignment = halign or Enum.HorizontalAlignment.Left,
+	})
+end
+function K.hlist(o, gap, valign, halign, wraps)
+	return new("UIListLayout", {
+		Parent = o, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 10),
+		FillDirection = Enum.FillDirection.Horizontal, Wraps = wraps or false,
+		VerticalAlignment = valign or Enum.VerticalAlignment.Center,
+		HorizontalAlignment = halign or Enum.HorizontalAlignment.Left,
+	})
+end
+function K.grad(o, seq, rot, transp)
+	return new("UIGradient", { Parent = o, Color = seq or T.SIGNATURE, Rotation = rot or 0, Transparency = transp })
+end
+-- Frame transparente ; sans taille : pleine largeur, hauteur automatique
+function K.box(parent, size, props)
+	props = props or {}
+	props.Parent = parent
+	props.Size = size or UDim2.new(1, 0, 0, 0)
+	if props.BackgroundTransparency == nil then
+		props.BackgroundTransparency = 1
+	end
+	if props.AutomaticSize == nil and not size then
+		props.AutomaticSize = AUTO_Y
+	end
+	return new("Frame", props)
+end
+
+-- o : size, w (reg|med|bold|heavy), color, ax, ay, rich, sz, auto, wrap, transp, lh
+function K.text(parent, s, o)
+	o = o or {}
+	return new("TextLabel", {
+		Parent = parent, BackgroundTransparency = 1, Size = o.sz or UDim2.new(1, 0, 0, 0),
+		AutomaticSize = o.auto or AUTO_Y, Text = s or "", RichText = o.rich or false,
+		TextWrapped = o.wrap ~= false, TextTruncate = o.wrap == false and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,
+		TextXAlignment = o.ax or LEFT, TextYAlignment = o.ay or Enum.TextYAlignment.Center,
+		TextColor3 = o.color or C.ink, TextSize = o.size or 16, FontFace = T.font(o.w), LineHeight = o.lh or 1.08,
+		TextTransparency = o.transp or 0,
+	})
+end
+function K.title(parent, s, size, color)
+	return K.text(parent, s, { size = size or 26, w = "heavy", color = color })
+end
+function K.label(parent, s, color)
+	return K.text(parent, K.upper(s), { size = 12, w = "bold", color = color or C.mute })
+end
+function K.small(parent, s, color)
+	return K.text(parent, s, { size = 14, color = color or C.mute })
+end
+
+-- Texte en dégradé (titres, logo)
+function K.gradText(parent, s, size, seq, o)
+	o = o or {}
+	local l = K.text(parent, s, { size = size, w = "heavy", ax = o.ax, sz = o.sz, auto = o.auto, wrap = o.wrap })
+	l.TextColor3 = C.white
+	K.grad(l, seq or T.SIGNATURE, o.rot or 0)
+	return l
+end
+
+---------------------------------------------------------------- surfaces
+-- Carte en verre dépoli. o : gap, pad, tint (Color3), transp, radius, layout = false
+function K.glass(parent, o)
+	o = o or {}
+	local f = new("Frame", {
+		Parent = parent, Size = o.sz or UDim2.new(1, 0, 0, 0), AutomaticSize = o.sz and NONE or AUTO_Y,
+		BackgroundColor3 = o.tint or C.glass, BackgroundTransparency = o.transp or 0.94,
+	})
+	K.corner(f, o.radius or 22)
+	local st = K.stroke(f, C.white, 1, 0.84)
+	new("UIGradient", {
+		Parent = st, Rotation = 90,
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 0.75) }),
+	})
+	if o.pad ~= false then
+		K.pad(f, o.pad or 16)
+	end
+	if o.layout ~= false then
+		K.vlist(f, o.gap or 10)
+	end
+	return f
+end
+
+-- En-tête de section : titre + action à droite
+function K.header(parent, title, action, onAction)
+	local r = K.box(parent, UDim2.new(1, 0, 0, 28))
+	K.text(r, title, { size = 19, w = "heavy", sz = UDim2.new(1, -120, 1, 0), auto = NONE, wrap = false })
+	if action then
+		local b = new("TextButton", {
+			Parent = r, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+			Size = UDim2.new(0, 0, 0, 26), AutomaticSize = AUTO_X, BackgroundTransparency = 1,
+			Text = action, TextColor3 = C.pink, TextSize = 14, FontFace = T.font("bold"),
+		})
+		b.Activated:Connect(onAction)
+	end
+	return r
+end
+
+---------------------------------------------------------------- interactions
+function K.press(b)
+	local sc = new("UIScale", { Parent = b })
+	b.MouseButton1Down:Connect(function()
+		T.tween(sc, 0.08, { Scale = 0.96 })
+	end)
+	local function up()
+		T.tween(sc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+	end
+	b.MouseButton1Up:Connect(up)
+	b.MouseLeave:Connect(up)
+	return b
+end
+
+local toastFn
+function K.setToast(f)
+	toastFn = f
+end
+
+-- Bouton. o.style : primary | glass | ghost | mint | danger | light ; sz, size, disabled, why, icon, h, radius
+function K.button(parent, label, o, onClick)
+	o = o or {}
+	local style = o.style or "glass"
+	local h = o.h or (style == "primary" and 54 or 44)
+	local b = new("TextButton", {
+		Parent = parent, Text = (o.icon and (o.icon .. "  ") or "") .. label, AutoButtonColor = false,
+		Size = o.sz or UDim2.new(style == "primary" and 1 or 0, 0, 0, h),
+		AutomaticSize = o.sz and NONE or (style == "primary" and NONE or AUTO_X),
+		BackgroundColor3 = C.white, BackgroundTransparency = 0.92, TextColor3 = C.ink,
+		TextSize = o.size or (style == "primary" and 18 or 15), FontFace = T.font("heavy"),
+		TextWrapped = o.wrap or false, RichText = o.rich or false, TextXAlignment = o.ax or CENTER,
+	})
+	K.corner(b, o.radius or UDim.new(0.5, 0))
+	K.pad(b, o.padY or 0, o.padX or 18)
+	if style == "primary" or style == "mint" or style == "gold" then
+		b.BackgroundTransparency = 0
+		K.grad(b, style == "mint" and T.MINTSEQ or style == "gold" and T.GOLDSEQ or T.SIGNATURE, 0)
+		b.TextColor3 = (style == "primary") and C.white or C.bg0
+		if style == "primary" then
+			K.stroke(b, C.white, 1, 0.75)
+		end
+	elseif style == "danger" then
+		b.BackgroundColor3 = C.red
+		b.BackgroundTransparency = 0.8
+		b.TextColor3 = C.red
+	elseif style == "ghost" then
+		b.BackgroundTransparency = 1
+		b.TextColor3 = C.mute
+	elseif style == "light" then
+		b.BackgroundColor3 = C.ink2
+		b.BackgroundTransparency = 0
+		b.TextColor3 = C.white
+	else
+		K.stroke(b, C.white, 1, 0.84)
+	end
+	if o.disabled then
+		b.BackgroundTransparency = math.max(b.BackgroundTransparency, 0.5)
+		b.TextTransparency = 0.55
+	end
+	K.press(b)
+	b.Activated:Connect(function()
+		if o.disabled then
+			if o.why and toastFn then
+				toastFn(o.why)
+			end
+			return
+		end
+		if onClick then
+			onClick()
+		end
+	end)
+	return b
+end
+
+-- Contrôle segmenté. items = { { k, label } } ; o.light pour le thème clair
+function K.segmented(parent, items, cur, onPick, o)
+	o = o or {}
+	local f = new("Frame", {
+		Parent = parent, Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = o.light and C.paper2 or C.white,
+		BackgroundTransparency = o.light and 0 or 0.94,
+	})
+	K.round(f)
+	K.pad(f, 4)
+	K.hlist(f, 4)
+	for _, it in items do
+		local on = it[1] == cur
+		local b = new("TextButton", {
+			Parent = f, Size = UDim2.new(1 / #items, -4 + 4 / #items, 1, 0), AutoButtonColor = false,
+			Text = it[2], TextSize = 14, FontFace = T.font(on and "heavy" or "bold"),
+			BackgroundColor3 = o.light and C.ink2 or C.white, BackgroundTransparency = on and (o.light and 0 or 0.82) or 1,
+			TextColor3 = on and C.white or (o.light and C.mute2 or C.mute), TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		K.round(b)
+		if on and not o.light then
+			K.grad(b, T.SIGNATURE, 0, NumberSequence.new(0.55))
+		end
+		b.Activated:Connect(function()
+			if not on then
+				onPick(it[1])
+			end
+		end)
+	end
+	return f
+end
+
+-- Puces défilantes horizontalement. items = { { k, label } }
+function K.chipScroll(parent, items, cur, onPick, o)
+	o = o or {}
+	local sf = new("ScrollingFrame", {
+		Parent = parent, Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0, ElasticBehavior = Enum.ElasticBehavior.Always,
+	})
+	K.hlist(sf, 8)
+	for _, it in items do
+		local on = it[1] == cur
+		local b = new("TextButton", {
+			Parent = sf, Size = UDim2.new(0, 0, 0, 36), AutomaticSize = AUTO_X, AutoButtonColor = false,
+			Text = it[2], TextSize = 14, FontFace = T.font("bold"),
+			BackgroundColor3 = o.light and (on and C.ink2 or C.white) or C.white,
+			BackgroundTransparency = o.light and 0 or (on and 0 or 0.92),
+			TextColor3 = o.light and (on and C.white or C.ink2) or (on and C.bg0 or C.ink),
+		})
+		K.round(b)
+		K.pad(b, 0, 14)
+		if o.light and not on then
+			K.stroke(b, C.black, 1, 0.88)
+		end
+		b.Activated:Connect(function()
+			onPick(it[1])
+		end)
+	end
+	return sf
+end
+
+-- Puces sur plusieurs lignes (choix simples)
+function K.chips(parent, list, cur, onPick, label, icon)
+	local wrap = K.box(parent, nil)
+	K.hlist(wrap, 8, nil, nil, true)
+	for _, x in list do
+		local on = x == cur
+		local b = new("TextButton", {
+			Parent = wrap, Size = UDim2.new(0, 0, 0, 40), AutomaticSize = AUTO_X, AutoButtonColor = false,
+			Text = (icon and icon(x) and (icon(x) .. " ") or "") .. (label and label(x) or tostring(x)),
+			TextSize = 15, FontFace = T.font(on and "heavy" or "bold"), BackgroundColor3 = C.white,
+			BackgroundTransparency = on and 0 or 0.92, TextColor3 = on and C.bg0 or C.ink,
+		})
+		K.round(b)
+		K.pad(b, 0, 14)
+		if not on then
+			K.stroke(b, C.white, 1, 0.88)
+		end
+		K.press(b)
+		b.Activated:Connect(function()
+			onPick(x)
+		end)
+	end
+	return wrap
+end
+
+-- Carte d'option sélectionnable. o : title, sub, right, selected, disabled, icon
+function K.option(parent, o, onPick)
+	local b = new("TextButton", {
+		Parent = parent, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, AutoButtonColor = false, Text = "",
+		BackgroundColor3 = C.white, BackgroundTransparency = o.selected and 0.88 or 0.95,
+	})
+	K.corner(b, 16)
+	local st = K.stroke(b, o.selected and C.pink or C.white, o.selected and 2 or 1, o.selected and 0 or 0.86)
+	if o.selected then
+		K.grad(st, T.SIGNATURE, 0)
+	end
+	K.pad(b, 12, 14)
+	local x = 0
+	if o.icon then
+		local ic = new("TextLabel", {
+			Parent = b, Size = UDim2.new(0, 40, 0, 40), BackgroundColor3 = C.white, BackgroundTransparency = 0.9,
+			Text = o.icon, TextSize = 20, FontFace = T.font("bold"), TextColor3 = C.ink,
+		})
+		K.corner(ic, 12)
+		x = 52
+	end
+	local body = K.text(b, "<b>" .. K.esc(o.title) .. "</b>" .. (o.sub and ("\n" .. K.span(K.esc(o.sub), T.HEX.mute, 13)) or ""), {
+		rich = true, sz = UDim2.new(1, -(x + 110), 0, 0), size = 16,
+	})
+	body.Position = UDim2.new(0, x, 0, 0)
+	if o.icon then
+		new("UISizeConstraint", { Parent = body, MinSize = Vector2.new(0, 40) })
+	end
+	local right = K.text(b, o.right or "", { sz = UDim2.new(0, 104, 0, 0), ax = RIGHT, w = "heavy", size = 15, color = o.selected and C.white or C.mute })
+	right.AnchorPoint = Vector2.new(1, 0)
+	right.Position = UDim2.new(1, 0, 0, 0)
+	if o.icon then
+		right.Size = UDim2.new(0, 104, 0, 40)
+		right.AutomaticSize = NONE
+	end
+	if o.disabled then
+		b.BackgroundTransparency = 0.97
+		body.TextTransparency = 0.55
+		right.TextTransparency = 0.55
+	end
+	K.press(b)
+	b.Activated:Connect(function()
+		if not o.disabled then
+			onPick()
+		end
+	end)
+	return b
+end
+
+---------------------------------------------------------------- données
+-- Barre de progression arrondie, remplissage animé
+function K.progress(parent, frac, o)
+	o = o or {}
+	local f = new("Frame", {
+		Parent = parent, Size = o.sz or UDim2.new(1, 0, 0, o.h or 8), BackgroundColor3 = o.track or C.white,
+		BackgroundTransparency = o.trackT or 0.9,
+	})
+	K.round(f)
+	local fill = new("Frame", { Parent = f, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.white })
+	K.round(fill)
+	K.grad(fill, o.seq or T.SIGNATURE, 0)
+	local target = UDim2.new(math.clamp(frac or 0, 0, 1), 0, 1, 0)
+	if o.instant then
+		fill.Size = target
+	else
+		task.defer(function()
+			T.tween(fill, 0.7, { Size = target })
+		end)
+	end
+	return f, fill
+end
+
+-- Tuile de statistique
+function K.stat(parent, label, value, o)
+	o = o or {}
+	local f = K.glass(parent, { sz = o.sz, pad = 12, gap = 2, radius = 18 })
+	f.AutomaticSize = o.sz and NONE or AUTO_Y
+	if o.icon then
+		K.text(f, o.icon .. "  " .. K.upper(label), { size = 12, w = "bold", color = C.mute, wrap = false })
+	else
+		K.label(f, label)
+	end
+	local v = K.text(f, value, { size = o.size or 22, w = "heavy", color = o.color, wrap = false })
+	if o.seq then
+		v.TextColor3 = C.white
+		K.grad(v, o.seq, 0)
+	end
+	if o.sub then
+		K.text(f, o.sub, { size = 13, w = "bold", color = o.subColor or C.mute, wrap = false, rich = true })
+	end
+	return f, v
+end
+
+-- Grille de n colonnes (cellules de hauteur fixe h)
+function K.grid(parent, cols, h, gap)
+	local f = K.box(parent, nil)
+	gap = gap or 10
+	new("UIGridLayout", {
+		Parent = f, CellSize = UDim2.new(1 / cols, -gap + gap / cols, 0, h), CellPadding = UDim2.new(0, gap, 0, gap),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	})
+	return f
+end
+
+-- Pochette générée (dégradé + initiale)
+function K.cover(parent, title, size, o)
+	o = o or {}
+	local D = o.D
+	local h = D and D.hue(title or "?") or 0.5
+	local a, b = T.coverColors(h)
+	local f = new("Frame", { Parent = parent, Size = UDim2.new(0, size, 0, size), BackgroundColor3 = C.white })
+	K.corner(f, o.radius or math.max(6, size * 0.18))
+	K.grad(f, ColorSequence.new(a, b), 45 + (h * 90))
+	local initial = utf8.char(utf8.codepoint((title and title ~= "") and title or "?", 1, 1))
+	K.text(f, K.upper(initial), {
+		size = math.floor(size * 0.5), w = "heavy", ax = CENTER, sz = UDim2.fromScale(1, 1), auto = NONE, color = C.white, transp = 0.1,
+	})
+	if size >= 56 then
+		local disc = new("Frame", {
+			Parent = f, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -6, 1, -6),
+			Size = UDim2.new(0, size * 0.26, 0, size * 0.26), BackgroundColor3 = C.black, BackgroundTransparency = 0.55,
+		})
+		K.round(disc)
+	end
+	return f
+end
+
+-- Avatar Roblox (portrait)
+function K.avatar(parent, userId, size, ring)
+	local holder = new("Frame", { Parent = parent, Size = UDim2.new(0, size, 0, size), BackgroundColor3 = C.white })
+	K.round(holder)
+	if ring ~= false then
+		K.grad(holder, T.SIGNATURE, 45)
+	end
+	local img = new("ImageLabel", {
+		Parent = holder, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, ring == false and 0 or -6, 1, ring == false and 0 or -6), BackgroundColor3 = C.bg2,
+		Image = userId and ("rbxthumb://type=AvatarHeadShot&id=" .. userId .. "&w=150&h=150") or "",
+	})
+	K.round(img)
+	return holder
+end
+
+-- Pastille d'initiale (comptes du réseau social, artistes)
+function K.initial(parent, name, size)
+	local h = K.D and K.D.hue(name) or 0.6
+	local f = new("TextLabel", {
+		Parent = parent, Size = UDim2.new(0, size, 0, size), BackgroundColor3 = Color3.fromHSV(h, 0.55, 0.85),
+		Text = K.upper(utf8.char(utf8.codepoint(string.gsub(name, "^@", "") .. "?", 1, 1))),
+		TextColor3 = C.white, TextSize = math.floor(size * 0.45), FontFace = T.font("heavy"),
+	})
+	K.round(f)
+	return f
+end
+
+-- Badge (texte court sur fond coloré)
+function K.badge(parent, text, color, o)
+	o = o or {}
+	local b = new("TextLabel", {
+		Parent = parent, Size = UDim2.new(0, 0, 0, o.h or 20), AutomaticSize = AUTO_X, Text = text,
+		BackgroundColor3 = color or C.white, BackgroundTransparency = o.solid and 0 or 0.82,
+		TextColor3 = o.solid and C.bg0 or (color or C.ink), TextSize = o.size or 11, FontFace = T.font("heavy"),
+	})
+	K.round(b)
+	K.pad(b, 0, 8)
+	return b
+end
+
+function K.certBadge(parent, label, kind)
+	if not label then
+		return nil
+	end
+	local icon = kind == "dia" and "💎 " or "💿 "
+	return K.badge(parent, icon .. K.upper(label), T.CERT[kind] or C.gold, { solid = true })
+end
+
+-- Vinyle dessiné, à faire tourner par la boucle d'animation
+K.spinning = {}
+function K.vinyl(parent, size, labelSeq, glow)
+	local root = new("Frame", { Parent = parent, Size = UDim2.new(0, size, 0, size), BackgroundTransparency = 1 })
+	if glow then
+		for i = 1, 5 do
+			local g = new("Frame", {
+				Parent = root, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(1 + i * 0.14, 1 + i * 0.14), BackgroundColor3 = glow, BackgroundTransparency = 0.9 + i * 0.016,
+			})
+			K.round(g)
+		end
+	end
+	local g = new("CanvasGroup", { Parent = root, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
+	local function disc(frac, color, transp)
+		local f = new("Frame", {
+			Parent = g, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(frac, frac), BackgroundColor3 = color, BackgroundTransparency = transp or 0,
+		})
+		K.round(f)
+		return f
+	end
+	local base = disc(1, Color3.fromRGB(14, 14, 18))
+	K.grad(base, ColorSequence.new(Color3.fromRGB(32, 32, 38), Color3.fromRGB(6, 6, 8)), 45)
+	for _, fr in { 0.86, 0.72, 0.58 } do
+		K.stroke(disc(fr, C.black, 1), C.white, 1, 0.93)
+	end
+	local lab = disc(0.34, C.white)
+	K.grad(lab, labelSeq or T.SIGNATURE, 45)
+	local shine = new("Frame", {
+		Parent = g, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0.05, 0, 0.96, 0), BackgroundColor3 = C.white, BackgroundTransparency = 0.86, Rotation = 30,
+	})
+	K.round(shine)
+	disc(0.05, Color3.fromRGB(20, 22, 40))
+	table.insert(K.spinning, g)
+	return root, g
+end
+
+-- Mini graphique en barres (dégradé)
+function K.bars(parent, values, h)
+	local f = K.box(parent, UDim2.new(1, 0, 0, h or 70))
+	K.hlist(f, 4, Enum.VerticalAlignment.Bottom)
+	local mx = 1
+	for _, v in values do
+		mx = math.max(mx, v)
+	end
+	local n = math.max(#values, 1)
+	for i, v in values do
+		local b = new("Frame", { Parent = f, Size = UDim2.new(1 / n, -4, 0, 0), BackgroundColor3 = C.white })
+		K.corner(b, 4)
+		K.grad(b, i == #values and ColorSequence.new(C.mint, C.teal) or ColorSequence.new(C.pink, C.violet), 90)
+		task.delay(i * 0.02, function()
+			T.tween(b, 0.6, { Size = UDim2.new(1 / n, -4, math.max(0.04, v / mx), 0) })
+		end)
+	end
+	return f
+end
+
+function K.line(parent, color, transp)
+	return new("Frame", { Parent = parent, Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = color or C.white, BackgroundTransparency = transp or 0.9 })
+end
+
+-- Ligne de liste générique : [gauche] [titre / sous-titre riche] [droite de largeur rw]
+function K.row(parent, o)
+	local r = new("Frame", {
+		Parent = parent, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y,
+		BackgroundColor3 = o.bg or C.white, BackgroundTransparency = o.bgT or 1,
+	})
+	if o.bgT then
+		K.corner(r, 14)
+		K.pad(r, 8, 10)
+	end
+	K.hlist(r, 12)
+	local used = 0
+	if o.left then
+		o.left(r)
+		used += (o.lw or 48) + 12
+	end
+	local rw = o.rw or 0
+	local mid = K.text(r, o.text, {
+		rich = true, size = o.size or 15, sz = UDim2.new(1, -(used + rw + (rw > 0 and 12 or 0)), 0, 0), color = o.color,
+	})
+	if o.right then
+		o.right(r)
+	end
+	return r, mid
+end
+
+-- Champ texte en verre
+function K.input(parent, value, placeholder, maxLen, onChange, o)
+	o = o or {}
+	local b = new("TextBox", {
+		Parent = parent, Text = value or "", PlaceholderText = placeholder or "", ClearTextOnFocus = false,
+		Size = o.sz or UDim2.new(1, 0, 0, 52), BackgroundColor3 = C.white, BackgroundTransparency = 0.93,
+		TextColor3 = C.ink, PlaceholderColor3 = C.dim, TextSize = 18, FontFace = T.font("bold"), TextXAlignment = LEFT,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	K.corner(b, 16)
+	local st = K.stroke(b, C.white, 1, 0.85)
+	K.pad(b, 0, 16)
+	b.Focused:Connect(function()
+		st.Color, st.Transparency = C.pink, 0.2
+	end)
+	b.FocusLost:Connect(function()
+		st.Color, st.Transparency = C.white, 0.85
+	end)
+	b:GetPropertyChangedSignal("Text"):Connect(function()
+		local c = K.D and K.D.clip(b.Text, maxLen) or b.Text
+		if c ~= b.Text then
+			b.Text = c
+		end
+		if onChange then
+			onChange(c)
+		end
+	end)
+	return b
+end
+
+return K
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">Overlays</string><ProtectedString name="Source"><![CDATA[-- Platine : écrans de transition (accueil, chargement de semaine, récap, cérémonie des Awards).
+local T = require(script.Parent:WaitForChild("Theme"))
+local K = require(script.Parent:WaitForChild("Kit"))
+local C, new = T.C, K.new
+
+local O = {}
+
+-- Compteur animé (0 → valeur) sur un TextLabel
+local function countUp(label, target, fmt, dur)
+	dur = dur or 1.1
+	task.spawn(function()
+		local t0 = os.clock()
+		while label.Parent do
+			local k = math.min(1, (os.clock() - t0) / dur)
+			local e = 1 - (1 - k) ^ 3
+			label.Text = fmt(target * e)
+			if k >= 1 then
+				break
+			end
+			task.wait()
+		end
+	end)
+end
+
+local function signed(D, v, f)
+	return (v >= 0 and "+" or "−") .. f(math.abs(v))
+end
+
+---------------------------------------------------------------- écran d'accueil
+function O.splash(A)
+	local col, close, layer = A.screen({ z = 300, transp = 0 })
+	layer.BackgroundColor3 = C.bg0
+	local mid = K.box(col, UDim2.new(1, -40, 0, 0))
+	mid.AnchorPoint, mid.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	K.vlist(mid, 18, Enum.HorizontalAlignment.Center)
+	local vr = K.vinyl(mid, 200, T.SIGNATURE, C.pink)
+	local vsc = new("UIScale", { Parent = vr, Scale = 0.6 })
+	T.tween(vsc, 0.9, { Scale = 1 }, Enum.EasingStyle.Back)
+	local logo = K.gradText(mid, "PLATINE", 64, T.SIGNATURE, { ax = K.CENTER })
+	logo.TextTransparency = 1
+	T.tween(logo, 0.8, { TextTransparency = 0 })
+	local tag = K.text(mid, "De la cabine au n°1 du Bloxboard.", { size = 18, w = "bold", color = C.mute, ax = K.CENTER })
+	tag.TextTransparency = 1
+	task.delay(0.3, function()
+		T.tween(tag, 0.8, { TextTransparency = 0 })
+	end)
+	local done = false
+	local function go()
+		if done then
+			return
+		end
+		done = true
+		close()
+	end
+	local b = K.button(mid, "Jouer", { style = "primary", sz = UDim2.new(0, 240, 0, 58), size = 20, icon = "▶" }, go)
+	b.Visible = false
+	task.delay(0.9, function()
+		b.Visible = true
+	end)
+	K.text(mid, "Ta progression est sauvegardée automatiquement.", { size = 13, color = C.dim, ax = K.CENTER })
+end
+
+---------------------------------------------------------------- chargement de la semaine
+local STEPS = {
+	{ "📈", "Mise à jour du Bloxboard" },
+	{ "🎧", "Calcul des streams" },
+	{ "💶", "Encaissement des revenus" },
+	{ "💬", "Réactions des fans" },
+}
+local TIPS = {
+	"Un single qui démarre fort garde souvent sa place plusieurs semaines.",
+	"Les critiques au-dessus de 8/10 boostent ta hype à la sortie.",
+	"Un album compte les ventes et les streams de tous ses titres.",
+	"Les titres explicites streament un peu mieux, mais passent moins à la radio.",
+	"Une tournée rapporte gros quand tu as des fans dans la région.",
+	"Les featurings avec des stars attirent de nouveaux publics.",
+	"Le bilan de fin d'année (semaine 52) décide des Platine Awards.",
+}
+
+function O.weekLoading(A)
+	local col, close = A.screen({ z = 250, transp = 0.08 })
+	local mid = K.box(col, UDim2.new(1, -48, 0, 0))
+	mid.AnchorPoint, mid.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	K.vlist(mid, 14, Enum.HorizontalAlignment.Center)
+	K.vinyl(mid, 120, T.SIGNATURE, C.violet)
+	local S = A.state
+	local nextW = S and (S.week) or 1
+	K.text(mid, K.upper("Semaine " .. A.D.woy(nextW) .. " · An " .. A.D.year(nextW)), { size = 13, w = "heavy", color = C.pink, ax = K.CENTER })
+	K.text(mid, "La semaine se joue…", { size = 28, w = "heavy", ax = K.CENTER })
+	local _, fill = K.progress(mid, 0, { h = 10, instant = true })
+	local list = K.glass(mid, { gap = 10, pad = 16 })
+	local marks = {}
+	for i, st in STEPS do
+		local r = K.box(list, UDim2.new(1, 0, 0, 26))
+		K.hlist(r, 10)
+		local m = K.text(r, "○", { size = 18, w = "heavy", color = C.dim, ax = K.CENTER, sz = UDim2.new(0, 24, 1, 0), auto = K.NONE })
+		local l = K.text(r, st[1] .. "  " .. st[2], { size = 16, w = "bold", color = C.dim, sz = UDim2.new(1, -34, 1, 0), auto = K.NONE })
+		marks[i] = { m, l }
+	end
+	K.text(mid, "💡 " .. TIPS[math.random(#TIPS)], { size = 14, color = C.mute, ax = K.CENTER })
+
+	local alive, server = true, false
+	local step = 0
+	local function tick(i)
+		local mk = marks[i]
+		if mk then
+			mk[1].Text, mk[1].TextColor3, mk[2].TextColor3 = "✓", C.mint, C.ink
+		end
+	end
+	task.spawn(function()
+		-- les trois premières étapes avancent seules, la dernière attend le serveur
+		for i = 1, 3 do
+			task.wait(0.55)
+			if not alive then
+				return
+			end
+			step = i
+			tick(i)
+			T.tween(fill, 0.4, { Size = UDim2.new(i / 4 * 0.92, 0, 1, 0) })
+			if marks[i + 1] then
+				marks[i + 1][1].Text, marks[i + 1][1].TextColor3 = "●", C.pink
+			end
+		end
+	end)
+	if marks[1] then
+		marks[1][1].Text, marks[1][1].TextColor3 = "●", C.pink
+	end
+	return {
+		finish = function(cb)
+			task.spawn(function()
+				while alive and step < 3 do
+					task.wait(0.05)
+				end
+				tick(4)
+				T.tween(fill, 0.3, { Size = UDim2.new(1, 0, 1, 0) })
+				task.wait(0.4)
+				alive = false
+				close()
+				if cb then
+					cb()
+				end
+			end)
+		end,
+		cancel = function()
+			alive = false
+			close(true)
+		end,
+	}
+end
+
+---------------------------------------------------------------- récap de la semaine
+function O.recap(A, onClose)
+	local D, S = A.D, A.state
+	local L = S and S.last
+	if not L then
+		if onClose then
+			onClose()
+		end
+		return
+	end
+	local p, close = A.modal({ center = true })
+	K.label(p, "Récap · semaine " .. D.woy(L.week) .. " · an " .. D.year(L.week), C.pink)
+	K.gradText(p, "Ta semaine", 34, T.SIGNATURE, { ax = K.CENTER })
+	local g = K.grid(p, 3, 86, 10)
+	local tiles = {
+		{ "🎧", "Streams", L.streams, function(v)
+			return D.fmt(v)
+		end, C.mint },
+		{ "💶", "Argent", L.money, function(v)
+			return signed(D, v, D.eur)
+		end, L.money >= 0 and C.gold or C.red },
+		{ "👥", "Fans", L.fans, function(v)
+			return signed(D, v, D.fmt)
+		end, L.fans >= 0 and C.pink or C.red },
+	}
+	for _, t in tiles do
+		local f = K.glass(g, { sz = UDim2.fromScale(1, 1), pad = 10, gap = 2, radius = 18 })
+		f:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+		K.text(f, t[1] .. " " .. K.upper(t[2]), { size = 11, w = "heavy", color = C.mute, ax = K.CENTER, wrap = false })
+		local v = K.text(f, "0", { size = 20, w = "heavy", color = t[5], ax = K.CENTER, wrap = false })
+		countUp(v, t[3], t[4])
+	end
+
+	if #L.moves > 0 then
+		local box = K.glass(p, { gap = 8, pad = 14 })
+		K.label(box, "📈 Tes titres au Hot 100")
+		for _, m in L.moves do
+			local mv, col
+			if not m.prev then
+				mv, col = "NEW", C.coral
+			elseif m.prev > m.pos then
+				mv, col = "▲" .. (m.prev - m.pos), C.mint
+			elseif m.prev < m.pos then
+				mv, col = "▼" .. (m.pos - m.prev), C.red
+			else
+				mv, col = "=", C.mute
+			end
+			K.row(box, {
+				left = function(r)
+					K.cover(r, m.t, 40, { D = D, radius = 8 })
+				end,
+				lw = 40, rw = 90,
+				text = "<b>" .. K.esc(m.t) .. "</b>",
+				right = function(r)
+					K.text(r, "n°" .. m.pos .. "  " .. K.span(mv, "#" .. col:ToHex(), 13), { rich = true, size = 17, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 90, 0, 0) })
+				end,
+			})
+		end
+	end
+	if #L.certs > 0 then
+		local box = K.glass(p, { gap = 6, pad = 14, tint = C.gold, transp = 0.88 })
+		K.label(box, "🏅 Nouvelles certifications", C.gold)
+		for i, c in L.certs do
+			if i > 4 then
+				K.text(box, string.format("… et %d autre%s", #L.certs - 4, #L.certs > 5 and "s" or ""), { size = 14, color = C.mute })
+				break
+			end
+			K.text(box, c, { size = 15, w = "bold" })
+		end
+	end
+	local news = {}
+	for _, n in S.news do
+		if n.w == L.week and #news < 3 then
+			table.insert(news, n.t)
+		end
+	end
+	if #news > 0 then
+		local box = K.glass(p, { gap = 6, pad = 14 })
+		K.label(box, "📰 À la une du Bloxboard")
+		for _, t in news do
+			K.text(box, "• " .. t, { size = 14, color = C.mute })
+		end
+	end
+	K.button(p, "Continuer", { style = "primary" }, function()
+		close()
+		if onClose then
+			onClose()
+		end
+	end)
+	K.button(p, "Voir le Bloxboard", { style = "ghost" }, function()
+		close()
+		A.view, A.app, A.chTab = "Phone", "bloxboard", "hot"
+		A.chart = nil
+		A.render(false)
+		if onClose then
+			onClose()
+		end
+	end)
+end
+
+---------------------------------------------------------------- Platine Awards
+function O.ceremony(A)
+	local D, S = A.D, A.state
+	local cer = S and S.cer
+	if not cer then
+		return
+	end
+	A.cerOpen = true
+	local col, close = A.screen({ z = 260, transp = 0.02 })
+	local sf = new("ScrollingFrame", {
+		Parent = col, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = K.AUTO_Y, ScrollBarThickness = 0, ZIndex = col.ZIndex,
+	})
+	K.pad(sf, 40, 18, 40, 18)
+	K.vlist(sf, 14, Enum.HorizontalAlignment.Center)
+	K.text(sf, "🏆", { size = 64, ax = K.CENTER })
+	K.gradText(sf, "PLATINE AWARDS", 40, T.GOLDSEQ, { ax = K.CENTER })
+	K.text(sf, "Cérémonie de l'an " .. cer.y, { size = 16, w = "bold", color = C.mute, ax = K.CENTER })
+	local cards = {}
+	for _, c in cer.cats do
+		local card = K.glass(sf, { gap = 8, pad = 16 })
+		K.label(card, c.n, C.gold)
+		for i, nm in c.noms do
+			local win = i == c.win
+			local r = K.row(card, {
+				bgT = nm.me and 0.88 or 1, bg = C.pink,
+				left = function(row)
+					K.initial(row, nm.t, 34)
+				end,
+				lw = 34, rw = 40,
+				text = (nm.me and "<b>" or "") .. K.esc(nm.t) .. (nm.me and "</b>" or "") .. (nm.a ~= "" and ("\n" .. K.span(K.esc(nm.a), T.HEX.mute, 12)) or ""),
+				right = function(row)
+					local w = K.text(row, win and "🏆" or "", { size = 22, ax = K.CENTER, sz = UDim2.new(0, 40, 0, 0) })
+					w.TextTransparency = 1
+					table.insert(cards, w)
+				end,
+			})
+			if win then
+				table.insert(cards, r)
+			end
+		end
+	end
+	-- dévoilement progressif des trophées
+	task.spawn(function()
+		task.wait(0.6)
+		for _, x in cards do
+			if x:IsA("TextLabel") and x.Text ~= "" then
+				T.tween(x, 0.4, { TextTransparency = 0 })
+				task.wait(0.35)
+			end
+		end
+	end)
+	local msg = cer.won > 0 and string.format("Tu repars avec %d trophée%s ! Ta hype explose.", cer.won, cer.won > 1 and "s" or "") or "Pas de trophée cette année… L'an prochain sera le bon."
+	K.text(sf, msg, { size = 18, w = "heavy", ax = K.CENTER, color = cer.won > 0 and C.gold or C.mute })
+	K.button(sf, "Continuer", { style = cer.won > 0 and "gold" or "primary", sz = UDim2.new(1, 0, 0, 54) }, function()
+		close()
+		A.cerOpen = false
+		A.state.cer = nil
+		A.call("cerSeen")
+	end)
+end
+
+return O
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">Pages</string><ProtectedString name="Source"><![CDATA[-- Platine : écrans Création, Carrière, Business et Joueurs.
+local T = require(script.Parent:WaitForChild("Theme"))
+local K = require(script.Parent:WaitForChild("Kit"))
+local C, new = T.C, K.new
+
+local P = {}
+
+local function fmtDelta(n, money, D)
+	if not n then
+		return ""
+	end
+	local s = money and D.eur(math.abs(n)) or D.fmt(math.abs(n))
+	if n >= 0 then
+		return K.span("▲ +" .. s, T.HEX.mint)
+	end
+	return K.span("▼ -" .. s, T.HEX.coral)
+end
+
+---------------------------------------------------------------- création d'artiste
+function P.Make(A)
+	local D, page, mk = A.D, A.page, A.mk
+	local hero = K.box(page, UDim2.new(1, 0, 0, 250))
+	local v = K.vinyl(hero, 170, T.SIGNATURE, C.violet)
+	v.AnchorPoint, v.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 34)
+	local tag = K.gradText(page, "Deviens une star,\nune semaine à la fois.", 32, T.SIGNATURE, { ax = K.CENTER })
+	tag.LineHeight = 1
+	K.text(page, "Enregistre, sors des singles et des albums, signe en label, remplis des stades et grimpe au Bloxboard.", { color = C.mute, ax = K.CENTER })
+
+	local card = K.glass(page, { gap = 12, pad = 18 })
+	K.title(card, "Crée ton artiste", 22)
+	K.label(card, "Nom d'artiste")
+	K.input(card, mk.name, "ex. Nova Kid", 24, function(t)
+		mk.name = t
+	end)
+	K.label(card, "Ton style")
+	K.chips(card, D.GENRES, mk.g, function(g)
+		mk.g = g
+		A.render(true)
+	end, nil, function(g)
+		return D.GENRE_ICON[g]
+	end)
+	K.label(card, "Tu viens de")
+	K.chips(card, D.RK, mk.h, function(h)
+		mk.h = h
+		A.render(true)
+	end, function(k)
+		return D.RN[k]
+	end)
+	K.small(card, "Ton nom d'artiste sera visible par les autres joueurs dans le classement.", C.dim)
+	K.button(card, "Lancer ma carrière  ✨", { style = "primary", disabled = A.pending }, function()
+		local n = (mk.name:gsub("^%s+", ""):gsub("%s+$", ""))
+		if (utf8.len(n) or 0) < 2 then
+			A.toast("Choisis un nom d'artiste (2 lettres minimum).")
+			return
+		end
+		A.pending = true
+		A.call("create", { name = n, genre = mk.g, home = mk.h }, function(res)
+			A.pending = false
+			if res.hasGame and A.state then
+				A.draft.g = A.state.genre
+				A.draft.t = A.randomTitle()
+				A.tourDraft.r = A.state.home
+			end
+		end)
+	end)
+end
+
+---------------------------------------------------------------- Carrière
+function P.Home(A)
+	local D, S, page = A.D, A.state, A.page
+	local L = S.last
+
+	-- Profil
+	local prof = K.glass(page, { gap = 14, pad = 18 })
+	local top = K.box(prof, UDim2.new(1, 0, 0, 84))
+	K.avatar(top, A.player.UserId, 84)
+	local info = K.box(top, UDim2.new(1, -184, 1, 0), { Position = UDim2.new(0, 98, 0, 0) })
+	K.vlist(info, 6).VerticalAlignment = Enum.VerticalAlignment.Center
+	K.text(info, S.artist, { size = 26, w = "heavy", wrap = false })
+	local tags = K.box(info, UDim2.new(1, 0, 0, 22))
+	K.hlist(tags, 6)
+	K.badge(tags, (D.GENRE_ICON[S.genre] or "") .. " " .. S.genre, C.pink, { h = 22, size = 12 })
+	K.badge(tags, "📍 " .. D.RN[S.home], C.dia, { h = 22, size = 12 })
+	if S.label then
+		K.badge(tags, "🏷️ " .. S.label.n, C.gold, { h = 22, size = 12 })
+	end
+	local rank = K.glass(top, { sz = UDim2.new(0, 76, 0, 76), pad = 6, gap = 0, radius = 20 })
+	rank.AnchorPoint, rank.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+	rank:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+	rank:FindFirstChildOfClass("UIListLayout").VerticalAlignment = Enum.VerticalAlignment.Center
+	K.gradText(rank, S.artRank and S.artRank <= 100 and ("#" .. S.artRank) or "—", 24, T.SIGNATURE, { ax = K.CENTER })
+	K.text(rank, "ARTIST 100", { size = 9, w = "heavy", color = C.mute, ax = K.CENTER })
+
+	local en = K.box(prof, UDim2.new(1, 0, 0, 18))
+	K.text(en, "⚡ Énergie", { size = 13, w = "bold", color = C.mute, sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
+	local ebar = K.progress(en, S.energy / 100, { sz = UDim2.new(1, -140, 0, 8), seq = T.MINTSEQ })
+	ebar.Position = UDim2.new(0, 92, 0.5, -4)
+	local ev = K.text(en, math.round(S.energy) .. "%", { size = 13, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 44, 1, 0), auto = K.NONE })
+	ev.AnchorPoint, ev.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0)
+
+	-- Chiffres clés
+	local g = K.grid(page, 2, 96, 12)
+	K.stat(g, "Argent", D.eur(S.money), { icon = "💰", sub = L and (fmtDelta(L.money, true, D) .. " cette sem.") or " ", color = C.mint })
+	K.stat(g, "Fans", D.fmt(S.fans), { icon = "👥", sub = L and (fmtDelta(L.fans, false, D) .. " cette sem.") or " " })
+	K.stat(g, "Auditeurs mensuels", D.fmt(S.ml), { icon = "🎧", sub = "sur Wavely" })
+	K.stat(g, "Hype", math.round(S.hype) .. " / 100", { icon = "🔥", seq = T.SIGNATURE, sub = S.hype > 60 and "Tout le monde en parle" or (S.hype > 25 and "Ça bouge" or "Calme plat") })
+
+	-- Actions rapides
+	K.header(page, "Cette semaine")
+	local c = D.costs(S.fans, S.skill)
+	local acts = K.box(page, UDim2.new(1, 0, 0, 112))
+	K.hlist(acts, 10)
+	for _, a in {
+		{ "gig", "🎤", "Concert", S.tour and "En tournée" or ("-" .. c.gig.e .. " ⚡") },
+		{ "promo", "📣", "Promo", D.eur(c.promo.m) .. " · -" .. c.promo.e .. " ⚡" },
+		{ "train", "🎹", "Bosser", D.eur(c.train.m) .. " · -" .. c.train.e .. " ⚡" },
+	} do
+		local k = a[1]
+		local dis = S.energy < c[k].e or (k == "gig" and S.tour ~= nil)
+		local b = new("TextButton", {
+			Parent = acts, Size = UDim2.new(1 / 3, -7, 1, 0), BackgroundColor3 = C.white, BackgroundTransparency = dis and 0.97 or 0.93,
+			AutoButtonColor = false, Text = "",
+		})
+		K.corner(b, 20)
+		K.stroke(b, C.white, 1, 0.86)
+		K.pad(b, 12)
+		K.vlist(b, 2)
+		K.text(b, a[2], { size = 28, transp = dis and 0.5 or 0 })
+		K.text(b, a[3], { size = 16, w = "heavy", transp = dis and 0.5 or 0 })
+		K.text(b, a[4], { size = 12, w = "bold", color = C.mute, wrap = false })
+		K.press(b)
+		b.Activated:Connect(function()
+			if dis then
+				A.toast(k == "gig" and S.tour and "Tu es déjà en tournée." or "Trop fatigué. Passe à la semaine suivante pour récupérer.")
+				return
+			end
+			A.call("act", { k = k })
+		end)
+	end
+
+	-- Dernière sortie
+	local latest
+	for i = #S.songs, 1, -1 do
+		if S.songs[i].out then
+			latest = S.songs[i]
+			break
+		end
+	end
+	local rc = K.glass(page, { gap = 12 })
+	K.header(rc, "Dernière sortie", latest and "Discographie ›" or nil, function()
+		A.view, A.app = "Phone", "disco"
+		A.render(false)
+	end)
+	if latest then
+		local r = K.box(rc, UDim2.new(1, 0, 0, 84))
+		K.hlist(r, 14)
+		K.cover(r, latest.t, 84, { D = D })
+		local col = K.box(r, UDim2.new(1, -98, 1, 0))
+		K.vlist(col, 4).VerticalAlignment = Enum.VerticalAlignment.Center
+		K.text(col, latest.t .. (latest.ex and "  🅴" or ""), { size = 19, w = "heavy", wrap = false })
+		K.text(col, (latest.single and "Single" or "Titre d'album") .. " · sem. " .. latest.rel .. " · qualité " .. latest.q, { size = 13, color = C.mute, wrap = false })
+		local b = K.box(col, UDim2.new(1, 0, 0, 22))
+		K.hlist(b, 6)
+		if latest.lp then
+			K.badge(b, "#" .. latest.lp .. " HOT 100", C.coral, { solid = true, h = 22 })
+		else
+			K.badge(b, "HORS CLASSEMENT", C.mute, { h = 22 })
+		end
+		K.certBadge(b, latest.cert, latest.cert and (latest.cert:find("Diamant") and "dia" or latest.cert:find("Platine") and "plat" or "gold"))
+		if latest.cr then
+			K.badge(b, "⭐ " .. string.format("%.1f", latest.cr.sc):gsub("%.", ","), C.gold, { h = 22 })
+		end
+		local g2 = K.grid(rc, 2, 64, 10)
+		K.stat(g2, "Streams / sem.", D.fmt(latest.w), { size = 18 })
+		K.stat(g2, "Total", D.fmt(latest.tot), { size = 18 })
+	else
+		K.small(rc, "Rien de sorti pour l'instant. Passe au studio enregistrer ton premier son.")
+		K.button(rc, "Aller au studio  🎙️", { style = "glass" }, function()
+			A.go("Studio")
+		end)
+	end
+
+	-- Tendance
+	if #S.hist > 1 then
+		local tc = K.glass(page, { gap = 10 })
+		K.header(tc, "Streams par semaine")
+		K.text(tc, D.fmt(S.hist[#S.hist]) .. " " .. K.span("la semaine dernière", T.HEX.mute, 14), { rich = true, size = 24, w = "heavy" })
+		K.bars(tc, S.hist, 80)
+	end
+
+	-- Journal
+	local lc = K.glass(page, { gap = 8 })
+	K.header(lc, L and ("Bilan · semaine " .. D.woy(L.week)) or "Journal")
+	for i, m in S.log do
+		if i > 1 then
+			K.line(lc)
+		end
+		K.text(lc, m, { size = 15 })
+	end
+
+	-- Régions
+	local rg = K.glass(page, { gap = 10 })
+	K.header(rg, "Fans par région")
+	local mr = 1
+	for _, k in D.RK do
+		mr = math.max(mr, S.fansR[k] or 0)
+	end
+	for _, k in D.RK do
+		local r = K.box(rg, UDim2.new(1, 0, 0, 20))
+		K.text(r, D.RN[k], { size = 14, w = "bold", sz = UDim2.new(0, 130, 1, 0), auto = K.NONE, wrap = false })
+		local bar = K.progress(r, (S.fansR[k] or 0) / mr, { sz = UDim2.new(1, -210, 0, 8), seq = T.COOL })
+		bar.Position = UDim2.new(0, 134, 0.5, -4)
+		local v = K.text(r, D.fmt(S.fansR[k]), { size = 14, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 70, 1, 0), auto = K.NONE })
+		v.AnchorPoint, v.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 0)
+	end
+
+	-- Bouton flottant
+	local cta = K.button(A.float, A.pending and "Simulation…" or ("SEMAINE SUIVANTE  ›"), {
+		style = "primary", sz = UDim2.new(1, -24, 0, 58), size = 19, disabled = A.pending,
+	}, function()
+		A.nextWeek()
+	end)
+	cta.AnchorPoint, cta.Position, cta.ZIndex = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -(12 + 66 + 12)), 6
+	local gr = cta:FindFirstChildOfClass("UIGradient")
+	if gr then
+		gr.Offset = Vector2.new(-0.25, 0)
+		local tw = game:GetService("TweenService"):Create(gr, TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.25, 0) })
+		tw:Play()
+	end
+end
+
+---------------------------------------------------------------- Business
+local BIZ_TABS = { { "label", "Label" }, { "tour", "Tournée" }, { "merch", "Merch" }, { "awards", "Trophées" } }
+local VENUE_ICON = { "🍸", "🎭", "🏟️", "🌍" }
+local MERCH_ICON = { tee = "👕", hood = "🧥", post = "🖼️" }
+
+function P.Biz(A)
+	local D, S, page = A.D, A.state, A.page
+	K.title(page, "Business", 30)
+	K.segmented(page, BIZ_TABS, A.bizTab, function(k)
+		A.bizTab = k
+		A.render(false)
+	end)
+
+	if A.bizTab == "label" then
+		local L = S.label
+		if L then
+			local c = K.glass(page, { gap = 12, pad = 20 })
+			K.label(c, "Sous contrat", C.gold)
+			K.gradText(c, L.n, 28, T.GOLDSEQ)
+			local g = K.grid(c, 3, 70, 8)
+			K.stat(g, "Part label", math.round(L.cut * 100) .. " %", { size = 18 })
+			K.stat(g, "Streams", "×" .. L.mult, { size = 18, color = C.mint })
+			K.stat(g, "Fin", "Sem. " .. D.woy(L.fin), { size = 18 })
+			local done = math.clamp(1 - (L.fin - S.week) / L.dur, 0, 1)
+			K.small(c, string.format("Contrat accompli à %d %%", math.round(done * 100)))
+			K.progress(c, done, { seq = T.GOLDSEQ })
+			K.button(c, "Rompre le contrat · " .. D.eur(S.breakCost), { style = "danger" }, function()
+				A.ask("Rompre le contrat ?", "Ça te coûte " .. D.eur(S.breakCost) .. ". Tu redeviens indépendant.", "Rompre", function()
+					A.call("breakLabel")
+				end)
+			end)
+		else
+			local c = K.glass(page, { gap = 8, pad = 20 })
+			K.label(c, "Statut")
+			K.title(c, "Indépendant", 26)
+			K.small(c, "Tu gardes 100 % de tes revenus, mais la radio te joue peu." .. (S.fans < 1500 and " Les labels commencent à appeler vers 1 500 fans." or ""))
+		end
+		if #S.offers > 0 then
+			K.header(page, "Offres reçues")
+		end
+		for _, o in S.offers do
+			local tier = o.tier == "major" and "MAJOR" or o.tier == "mid" and "LABEL MOYEN" or "INDÉ"
+			local c = K.glass(page, { gap = 10 })
+			local r = K.box(c, UDim2.new(1, 0, 0, 24))
+			K.hlist(r, 8)
+			K.badge(r, tier, o.tier == "major" and C.gold or o.tier == "mid" and C.violet or C.mint, { h = 22 })
+			K.small(r, "expire sem. " .. D.woy(o.exp)).Size = UDim2.new(0, 160, 1, 0)
+			K.title(c, o.n, 22)
+			local g = K.grid(c, 3, 66, 8)
+			K.stat(g, "Avance", D.eur(o.adv), { size = 17, color = C.mint })
+			K.stat(g, "Part label", math.round(o.cut * 100) .. " %", { size = 17 })
+			K.stat(g, "Durée", o.dur .. " sem.", { size = 17 })
+			K.small(c, "Streams ×" .. o.mult .. ", beaucoup plus de radio et de la hype chaque semaine.")
+			K.button(c, "Signer", { style = "primary", h = 48, disabled = S.label ~= nil, why = "Tu es déjà sous contrat." }, function()
+				A.ask("Signer chez " .. o.n .. " ?", string.format("Tu touches %s tout de suite. Pendant %d semaines, le label garde %d %% de tes revenus.", D.eur(o.adv), o.dur, math.round(o.cut * 100)), "Signer", function()
+					A.call("sign", { id = o.id })
+				end)
+			end)
+		end
+	elseif A.bizTab == "tour" then
+		local Tr = S.tour
+		if Tr then
+			local c = K.glass(page, { gap = 12, pad = 20 })
+			K.label(c, "En tournée", C.mint)
+			K.title(c, Tr.v .. " · " .. D.RN[Tr.r], 26)
+			local total = Tr.left
+			for _, v in D.VENUES do
+				if v.n == Tr.v then
+					total = v.d
+				end
+			end
+			K.small(c, string.format("%d dates jouées sur %d", total - Tr.left, total))
+			K.progress(c, 1 - Tr.left / math.max(total, 1), { seq = T.MINTSEQ })
+			local g = K.grid(c, 3, 70, 8)
+			K.stat(g, "Dates restantes", tostring(Tr.left), { size = 18 })
+			K.stat(g, "Billets", D.fmt(Tr.sold), { size = 18 })
+			K.stat(g, "Recettes", D.eur(Tr.rev), { size = 18, color = C.mint })
+		else
+			local td = A.tourDraft
+			td.r = td.r or S.home
+			local rf = S.fansR[td.r] or 0
+			if rf < D.VENUES[td.v].min then
+				td.v = 1
+			end
+			local c = K.glass(page, { gap = 12 })
+			K.header(c, "Nouvelle tournée")
+			K.label(c, "Région")
+			K.chips(c, D.RK, td.r, function(r)
+				td.r = r
+				A.render(true)
+			end, function(k)
+				return D.RN[k]
+			end)
+			K.text(c, D.fmt(rf) .. " fans en " .. D.RN[td.r], { size = 14, w = "bold", color = C.mint })
+			K.label(c, "Salles")
+			for i, v in D.VENUES do
+				K.option(c, {
+					icon = VENUE_ICON[i], title = v.n, sub = D.int(v.cap) .. " places · " .. v.d .. " dates · " .. D.fmt(v.min) .. " fans requis",
+					right = D.eur(v.c), selected = i == td.v, disabled = rf < v.min,
+				}, function()
+					td.v = i
+					A.render(true)
+				end)
+			end
+			K.label(c, "Prix du billet")
+			K.segmented(c, { { 1, "Bas" }, { 2, "Normal" }, { 3, "Élevé" } }, td.p, function(p)
+				td.p = p
+				A.render(true)
+			end)
+			local V = D.VENUES[td.v]
+			K.small(c, "Billet à " .. D.eur(math.round(V.p * D.PRICES[td.p].m)) .. " · jusqu'à 4 dates par semaine")
+			K.button(c, "Lancer la tournée · " .. D.eur(V.c), {
+				style = "primary", disabled = rf < V.min or S.money < V.c,
+				why = rf < V.min and "Pas assez de fans dans cette région." or "Pas assez d'argent.",
+			}, function()
+				A.call("tour", { r = td.r, v = td.v, p = td.p })
+			end)
+		end
+		if #S.tours > 0 then
+			local h = K.glass(page, { gap = 8 })
+			K.header(h, "Tournées passées")
+			for _, t in S.tours do
+				K.row(h, {
+					left = function(r)
+						K.text(r, "🎟️", { size = 24, sz = UDim2.new(0, 36, 0, 36), auto = K.NONE, ax = K.CENTER })
+					end,
+					lw = 36, rw = 90,
+					text = "<b>" .. K.esc(t.v) .. " · " .. D.RN[t.r] .. "</b>\n" .. K.span(D.int(t.sold) .. " billets", T.HEX.mute, 13),
+					right = function(r)
+						K.text(r, D.eur(t.rev), { w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 90, 0, 0), color = C.mint })
+					end,
+				})
+			end
+		end
+	elseif A.bizTab == "merch" then
+		K.small(page, "Achète du stock : il se vend chaque semaine. Vinyles et CD comptent dans les ventes de ton album.")
+		for _, it in S.merch do
+			local c = K.glass(page, { gap = 10, pad = 14 })
+			K.row(c, {
+				left = function(r)
+					local ic = K.text(r, it.alb and (it.k:sub(1, 3) == "vin" and "💿" or "📀") or (MERCH_ICON[it.k] or "🛍️"), {
+						size = 26, sz = UDim2.new(0, 52, 0, 52), auto = K.NONE, ax = K.CENTER,
+					})
+					ic.BackgroundTransparency = 0.9
+					ic.BackgroundColor3 = C.white
+					K.corner(ic, 14)
+				end,
+				lw = 52, rw = 0,
+				text = "<b>" .. K.esc(it.n) .. "</b>\n" .. K.span(string.format("Coût %s · vendu %s", D.eur(it.c), D.eur(it.p)), T.HEX.mute, 13)
+					.. "\n" .. K.span(string.format("Stock %s · vendus %s", D.int(it.st), D.int(it.so)), T.HEX.mint, 13),
+			})
+			local br = K.box(c, UDim2.new(1, 0, 0, 40))
+			K.hlist(br, 8)
+			for _, n in { 100, 1000 } do
+				K.button(br, "+" .. D.int(n) .. " · " .. D.eur(it.c * n), {
+					sz = UDim2.new(0.5, -4, 1, 0), size = 14, disabled = S.money < it.c * n, why = "Pas assez d'argent.",
+				}, function()
+					A.call("merch", { k = it.k, n = n })
+				end)
+			end
+		end
+	else
+		local c = K.glass(page, { gap = 10, pad = 20 })
+		K.label(c, "Les Platines d'Or", C.gold)
+		local r = K.box(c, UDim2.new(1, 0, 0, 60))
+		K.hlist(r, 12)
+		K.text(r, "🏆", { size = 44, sz = UDim2.new(0, 56, 1, 0), auto = K.NONE })
+		K.gradText(r, tostring(#S.awards), 48, T.GOLDSEQ, { sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
+		K.text(r, "trophée" .. (#S.awards > 1 and "s" or ""), { size = 18, w = "bold", color = C.mute, sz = UDim2.new(0, 120, 1, 0), auto = K.NONE })
+		if #S.awards == 0 then
+			K.small(c, "La cérémonie a lieu chaque année en semaine 6. Les nominations viennent du bilan de l'année précédente.")
+		end
+		for _, a in S.awards do
+			K.line(c)
+			K.text(c, "🏆  <b>" .. K.esc(a.c) .. "</b>  " .. K.span("an " .. a.y, T.HEX.mute, 13), { rich = true, size = 15 })
+		end
+		local rec = K.glass(page, { gap = 8 })
+		K.header(rec, "Records")
+		for _, x in {
+			{ "Meilleure place Hot 100", S.best and ("n°" .. S.best) or "—" },
+			{ "Meilleure place Bloxboard 200", S.bestA and ("n°" .. S.bestA) or "—" },
+			{ "Meilleure place Artist 100", S.bestArt and ("n°" .. S.bestArt) or "—" },
+		} do
+			local r2 = K.box(rec, UDim2.new(1, 0, 0, 24))
+			K.text(r2, x[1], { size = 15, color = C.mute, sz = UDim2.new(0.7, 0, 1, 0), auto = K.NONE })
+			local v = K.text(r2, x[2], { size = 16, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0.3, 0, 1, 0), auto = K.NONE })
+			v.Position = UDim2.fromScale(0.7, 0)
+		end
+	end
+end
+
+---------------------------------------------------------------- Joueurs
+local MEDAL = { T.GOLDSEQ, ColorSequence.new(Color3.fromHex("F1F5F9"), Color3.fromHex("94A3B8")), ColorSequence.new(Color3.fromHex("FDBA74"), Color3.fromHex("B45309")) }
+
+function P.Board(A)
+	local D, page = A.D, A.page
+	K.title(page, "Classement des joueurs", 28)
+	local B = A.board
+	if not B then
+		K.small(page, "Chargement du classement…")
+	else
+		K.small(page, B.note)
+		local rows = B.rows
+		if #rows > 0 then
+			local pod = K.glass(page, { sz = UDim2.new(1, 0, 0, 230), pad = 14, layout = false })
+			local order = { 2, 1, 3 }
+			for slot, idx in order do
+				local r = rows[idx]
+				if r then
+					local col = K.box(pod, UDim2.new(1 / 3, -6, 1, 0), { Position = UDim2.new((slot - 1) / 3, slot == 1 and 0 or 3, 0, 0) })
+					K.vlist(col, 6, Enum.HorizontalAlignment.Center).VerticalAlignment = Enum.VerticalAlignment.Bottom
+					local size = idx == 1 and 74 or 60
+					local av = K.avatar(col, r.id, size)
+					av:FindFirstChildOfClass("UIGradient").Color = MEDAL[idx]
+					K.text(col, r.artist, { size = 15, w = "heavy", ax = K.CENTER, wrap = false })
+					K.text(col, D.fmt(r.fans) .. " fans", { size = 12, color = C.mute, ax = K.CENTER, wrap = false })
+					local step = new("Frame", { Parent = col, Size = UDim2.new(1, 0, 0, idx == 1 and 56 or (idx == 2 and 40 or 28)), BackgroundColor3 = C.white })
+					K.corner(step, 12)
+					K.grad(step, MEDAL[idx], 90, NumberSequence.new(0.35))
+					K.text(step, tostring(idx), { size = 22, w = "heavy", ax = K.CENTER, sz = UDim2.fromScale(1, 1), auto = K.NONE, color = C.bg0 })
+				end
+			end
+		end
+		local list = K.glass(page, { gap = 4, pad = 10 })
+		if #rows == 0 then
+			K.small(list, "Personne encore. Sois le premier : passe une semaine.")
+		end
+		for i, r in rows do
+			if i > 3 or #rows <= 3 then
+				K.row(list, {
+					bgT = r.me and 0.85 or 1, bg = C.pink,
+					left = function(row)
+						K.text(row, tostring(i), { size = 18, w = "heavy", sz = UDim2.new(0, 26, 0, 40), auto = K.NONE, ax = K.CENTER, color = C.mute })
+						K.avatar(row, r.id, 40, false)
+					end,
+					lw = 26 + 12 + 40, rw = 90,
+					text = "<b>" .. K.esc(r.artist) .. "</b>\n" .. K.span(K.esc(r.genre) .. " · sem. " .. (r.week or 1) .. " · Hot 100 " .. ((r.peak or 0) > 0 and ("n°" .. r.peak) or "—"), T.HEX.mute, 13),
+					right = function(row)
+						K.text(row, D.fmt(r.fans), { size = 16, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 90, 0, 0) })
+					end,
+				})
+			end
+		end
+	end
+	local pc = K.glass(page, { gap = 10 })
+	K.header(pc, "Ta partie")
+	K.small(pc, A.save == "online" and "☁️ Sauvegardée en ligne : tu la retrouves sur tous tes appareils."
+		or A.save == "error" and "⚠️ Ta sauvegarde n'a pas pu être lue : rien ne sera écrasé pendant cette session."
+		or "💾 La sauvegarde est désactivée sur ce serveur.")
+	K.button(pc, "Recommencer une carrière", { style = "danger" }, function()
+		A.ask("Recommencer ?", "Ta carrière actuelle sera remplacée par une nouvelle.", "Recommencer", function()
+			A.mk.name = ""
+			A.call("reset")
+		end)
+	end)
+end
+
+return P
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Studio</string><ProtectedString name="Source"><![CDATA[-- Platine : Studio (page, assistant de session en 4 étapes, cabine vocale, projets).
+local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
+local T = require(script.Parent:WaitForChild("Theme"))
+local K = require(script.Parent:WaitForChild("Kit"))
+local C, new = T.C, K.new
+
+local St = {}
+
+local STUDIO_ICON = { "🛏️", "🏠", "🎚️", "👑" }
+local PROD_ICON = { "🧑‍💻", "🎧", "🎛️", "🌟" }
+local STEPS = { "Concept", "Production", "Featuring", "Récap" }
+
+local function certKind(label)
+	if not label then
+		return nil
+	end
+	return label:find("Diamant") and "dia" or label:find("Platine") and "plat" or "gold"
+end
+St.certKind = certKind
+
+local function featById(A, id)
+	for _, f in A.state.feats do
+		if f.id == id then
+			return f
+		end
+	end
+	return nil
+end
+local function pot(A)
+	local f = A.draft.ft and featById(A, A.draft.ft)
+	return A.D.pot(A.state.skill, A.state.genre, A.draft, f and f.p)
+end
+local function cost(A)
+	local f = A.draft.ft and featById(A, A.draft.ft)
+	return A.D.cost(A.draft, f and f.p)
+end
+
+---------------------------------------------------------------- cabine vocale
+function St.booth(A)
+	local D, d = A.D, A.draft
+	local title = D.clip((d.t or ""):gsub("^%s+", ""):gsub("%s+$", ""), 30)
+	local Z, SPEED = D.STUDIOS[d.st].z, D.PRODS[d.pr].s
+	local G = { take = 1, accs = {}, pos = 0, dir = 1, c = 50, lock = 0, done = false }
+	local col, close = A.screen({ z = 140 })
+	K.pad(col, 40, 20, 30, 20)
+	K.vlist(col, 16, Enum.HorizontalAlignment.Center)
+	local v = K.vinyl(col, 120, T.SIGNATURE, C.pink)
+	v.LayoutOrder = 1
+	K.label(col, "Cabine vocale", C.pink).TextXAlignment = K.CENTER
+	K.text(col, "« " .. title .. " »", { size = 26, w = "heavy", ax = K.CENTER })
+	local dots = K.box(col, UDim2.new(1, 0, 0, 14))
+	K.hlist(dots, 10, nil, Enum.HorizontalAlignment.Center)
+	local dotF = {}
+	for i = 1, 4 do
+		dotF[i] = new("Frame", { Parent = dots, Size = UDim2.new(0, 36, 0, 8), BackgroundColor3 = C.white, BackgroundTransparency = 0.85 })
+		K.round(dotF[i])
+	end
+	local info = K.text(col, "", { size = 15, color = C.mute, ax = K.CENTER })
+	local rail = new("Frame", { Parent = col, Size = UDim2.new(1, 0, 0, 72), BackgroundColor3 = C.black, BackgroundTransparency = 0.3, ClipsDescendants = true })
+	K.round(rail)
+	K.stroke(rail, C.white, 1, 0.8)
+	local zone = new("Frame", { Parent = rail, Size = UDim2.new(Z / 100, 0, 1, 0), BackgroundColor3 = C.mint, BackgroundTransparency = 0.7 })
+	K.stroke(zone, C.mint, 2, 0)
+	local sweet = new("Frame", { Parent = zone, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = C.mint, BackgroundTransparency = 0.3 })
+	sweet.ZIndex = 2
+	local needle = new("Frame", { Parent = rail, Size = UDim2.new(0, 4, 1, -14), Position = UDim2.new(0, -2, 0, 7), BackgroundColor3 = C.white, ZIndex = 3 })
+	K.round(needle)
+	local hitBtn = new("TextButton", {
+		Parent = col, Size = UDim2.new(0, 128, 0, 128), BackgroundColor3 = C.white, Text = "REC",
+		TextColor3 = C.white, TextSize = 26, FontFace = T.font("heavy"), AutoButtonColor = false,
+	})
+	K.round(hitBtn)
+	K.grad(hitBtn, ColorSequence.new(C.coral, C.pink), 45)
+	K.stroke(hitBtn, C.white, 4, 0.6)
+	K.press(hitBtn)
+	local flash = K.text(col, " ", { size = 26, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, 0, 0, 32), auto = K.NONE })
+	K.small(col, "Clique sur REC, ou appuie sur Espace, quand le trait blanc passe dans la zone verte.", C.dim).TextXAlignment = K.CENTER
+
+	local conn
+	local function finish()
+		ContextActionService:UnbindAction("PlatineRec")
+		if conn then
+			conn:Disconnect()
+		end
+		local before = #A.state.songs
+		A.call("record", { t = title, g = d.g, th = d.th, st = d.st, pr = d.pr, ft = d.ft, ex = d.ex, accs = G.accs }, function(res)
+			close()
+			if res.ok and A.state and #A.state.songs > before then
+				local s = A.state.songs[#A.state.songs]
+				d.t = A.randomTitle()
+				d.ft = nil
+				St.result(A, s)
+			end
+		end)
+	end
+	local function setZone()
+		G.c = 15 + Z / 2 + math.random() * (70 - Z)
+		zone.Position = UDim2.new((G.c - Z / 2) / 100, 0, 0, 0)
+		info.Text = "Prise " .. G.take .. " sur 4"
+		for i, f in dotF do
+			if i == G.take then
+				T.tween(f, 0.3, { BackgroundTransparency = 0.2 })
+			end
+		end
+	end
+	local function hit()
+		if G.done or os.clock() < G.lock then
+			return
+		end
+		G.lock = os.clock() + 0.35
+		local dist, h = math.abs(G.pos - G.c), Z / 2
+		local a, m, col2
+		if dist <= 1.5 then
+			a, m, col2 = 1, "PARFAIT ✨", C.mint
+		elseif dist <= h then
+			a, m, col2 = 1 - dist / h * 0.4, "BIEN", C.gold
+		else
+			a, m, col2 = 0.1, "RATÉ", C.coral
+		end
+		table.insert(G.accs, a)
+		flash.Text, flash.TextColor3 = m, col2
+		dotF[G.take].BackgroundColor3 = col2
+		dotF[G.take].BackgroundTransparency = 0
+		local sc = flash:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = flash })
+		sc.Scale = 1.35
+		T.tween(sc, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		if G.take >= 4 then
+			G.done = true
+			info.Text = "Mixage en cours…"
+			task.delay(0.6, finish)
+			return
+		end
+		G.take += 1
+		setZone()
+	end
+	hitBtn.MouseButton1Down:Connect(hit)
+	ContextActionService:BindActionAtPriority("PlatineRec", function(_, st)
+		if st == Enum.UserInputState.Begin then
+			hit()
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonR2)
+	K.button(col, "Annuler (rien n'est payé)", { style = "ghost" }, function()
+		G.done = true
+		ContextActionService:UnbindAction("PlatineRec")
+		if conn then
+			conn:Disconnect()
+		end
+		close()
+		A.toast("Session annulée. Rien n'a été payé.")
+	end)
+	setZone()
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if G.done then
+			return
+		end
+		G.pos += G.dir * SPEED * math.min(dt, 0.05)
+		if G.pos >= 100 then
+			G.pos, G.dir = 100, -1
+		elseif G.pos <= 0 then
+			G.pos, G.dir = 0, 1
+		end
+		needle.Position = UDim2.new(G.pos / 100, -2, 0, 7)
+	end)
+end
+
+-- Résultat d'enregistrement
+function St.result(A, s)
+	local D = A.D
+	local p, close = A.modal({ center = true })
+	K.label(p, "Son enregistré", C.mint).TextXAlignment = K.CENTER
+	local cv = K.cover(p, s.t, 150, { D = D, radius = 24 })
+	cv.LayoutOrder = cv.LayoutOrder
+	K.text(p, s.t, { size = 26, w = "heavy", ax = K.CENTER })
+	K.text(p, s.genre .. " · " .. (D.THEME_ICON[s.th] or "") .. " " .. s.th .. (s.feat and (" · feat. " .. s.feat) or ""), { size = 14, color = C.mute, ax = K.CENTER })
+	local q = K.gradText(p, "0", 64, s.q >= 80 and T.MINTSEQ or (s.q >= 60 and T.SIGNATURE or T.GOLDSEQ), { ax = K.CENTER })
+	K.text(p, "QUALITÉ / 100", { size = 12, w = "heavy", color = C.mute, ax = K.CENTER })
+	local nv = Instance.new("NumberValue")
+	nv.Changed:Connect(function(x)
+		q.Text = tostring(math.round(x))
+	end)
+	T.tween(nv, 1.1, { Value = s.q })
+	local r = K.box(p, UDim2.new(1, 0, 0, 52))
+	K.hlist(r, 10)
+	K.button(r, "Plus tard", { sz = UDim2.new(0.42, -5, 1, 0) }, close)
+	K.button(r, "Sortir en single 🚀", { style = "primary", sz = UDim2.new(0.58, -5, 1, 0), size = 16 }, function()
+		close()
+		A.call("release", { id = s.id })
+	end)
+end
+
+---------------------------------------------------------------- assistant de session
+function St.wizard(A)
+	local D, d = A.D, A.draft
+	local step = 1
+	local col, close = A.screen({ z = 130 })
+
+	local top = K.box(col, UDim2.new(1, 0, 0, 120))
+	K.pad(top, 16, 16, 0, 16)
+	local back = K.button(top, "←", { sz = UDim2.new(0, 44, 0, 44), padX = 0, size = 20 }, function()
+		close()
+	end)
+	back.Position = UDim2.new(0, 0, 0, 0)
+	local tl = K.text(top, "Session studio", { size = 22, w = "heavy", sz = UDim2.new(1, -170, 0, 44), auto = K.NONE, wrap = false })
+	tl.Position = UDim2.new(0, 56, 0, 0)
+	local money = K.badge(top, D.eur(A.state.money), C.mint, { h = 32, size = 14 })
+	money.AnchorPoint, money.Position = Vector2.new(1, 0), UDim2.new(1, 0, 0, 6)
+	local stepper = K.box(top, UDim2.new(1, 0, 0, 50), { Position = UDim2.new(0, 0, 0, 58) })
+
+	local body = new("ScrollingFrame", {
+		Parent = col, Position = UDim2.new(0, 0, 0, 120), Size = UDim2.new(1, 0, 1, -(120 + 96)),
+		BackgroundTransparency = 1, CanvasSize = UDim2.new(), AutomaticCanvasSize = K.AUTO_Y, ScrollBarThickness = 3,
+		ZIndex = col.ZIndex,
+	})
+	K.pad(body, 6, 16, 20, 16)
+	K.vlist(body, 12)
+
+	local footer = K.glass(col, { sz = UDim2.new(1, -24, 0, 72), pad = 10, layout = false, transp = 0.88, radius = 36 })
+	footer.AnchorPoint, footer.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -14)
+	footer.BackgroundColor3 = C.bg2
+	footer.BackgroundTransparency = 0.1
+
+	local draw
+	local function drawStepper()
+		for _, ch in stepper:GetChildren() do
+			ch:Destroy()
+		end
+		local track = new("Frame", { Parent = stepper, Position = UDim2.new(0, 20, 0, 15), Size = UDim2.new(1, -40, 0, 3), BackgroundColor3 = C.white, BackgroundTransparency = 0.85 })
+		local fill = new("Frame", { Parent = track, Size = UDim2.new((step - 1) / 3, 0, 1, 0), BackgroundColor3 = C.white })
+		K.grad(fill, T.SIGNATURE, 0)
+		for i, name in STEPS do
+			local x = (i - 1) / 3
+			local on, done = i == step, i < step
+			local dot = new("TextLabel", {
+				Parent = stepper, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(x, (1 - 2 * x) * 20, 0, 0),
+				Size = UDim2.new(0, 32, 0, 32), BackgroundColor3 = C.white, BackgroundTransparency = (on or done) and 0 or 0.85,
+				Text = done and "✓" or tostring(i), TextColor3 = (on or done) and C.white or C.mute, TextSize = 14, FontFace = T.font("heavy"),
+			})
+			K.round(dot)
+			if on or done then
+				K.grad(dot, T.SIGNATURE, 45)
+			end
+			local lb = K.text(stepper, name, { size = 11, w = "heavy", ax = K.CENTER, sz = UDim2.new(0, 80, 0, 14), auto = K.NONE, color = on and C.white or C.mute })
+			lb.AnchorPoint, lb.Position = Vector2.new(0.5, 0), UDim2.new(x, (1 - 2 * x) * 20, 0, 36)
+		end
+	end
+
+	local function stepConcept()
+		K.title(body, "💡 Concept", 24)
+		K.label(body, "Titre")
+		local r = K.box(body, UDim2.new(1, 0, 0, 52))
+		local inp = K.input(r, d.t, "Titre du son", 30, function(t)
+			d.t = t
+		end, { sz = UDim2.new(1, -62, 1, 0) })
+		local dice = K.button(r, "🎲", { sz = UDim2.new(0, 52, 0, 52), padX = 0, size = 22 }, function()
+			d.t = A.randomTitle()
+			inp.Text = d.t
+		end)
+		dice.Position = UDim2.new(1, -52, 0, 0)
+		K.label(body, "Style")
+		K.chips(body, D.GENRES, d.g, function(g)
+			d.g = g
+			draw()
+		end, nil, function(g)
+			return D.GENRE_ICON[g]
+		end)
+		if d.g == A.state.genre then
+			K.small(body, "✓ Ton style de prédilection : +3 de potentiel et +8 % de streams.", C.mint)
+		end
+		K.label(body, "Thème")
+		local g = K.grid(body, 4, 78, 8)
+		for _, th in D.THEMES do
+			local on = th == d.th
+			local b = new("TextButton", {
+				Parent = g, BackgroundColor3 = C.white, BackgroundTransparency = on and 0.86 or 0.95, AutoButtonColor = false, Text = "",
+			})
+			K.corner(b, 16)
+			local st = K.stroke(b, on and C.pink or C.white, on and 2 or 1, on and 0 or 0.88)
+			if on then
+				K.grad(st, T.SIGNATURE, 0)
+			end
+			local ic = K.text(b, D.THEME_ICON[th], { size = 26, ax = K.CENTER, sz = UDim2.new(1, 0, 0, 34), auto = K.NONE })
+			ic.Position = UDim2.new(0, 0, 0, 10)
+			local nm = K.text(b, th, { size = 12, w = "heavy", ax = K.CENTER, sz = UDim2.new(1, -6, 0, 18), auto = K.NONE, wrap = false })
+			nm.Position = UDim2.new(0, 3, 0, 50)
+			K.press(b)
+			b.Activated:Connect(function()
+				d.th = th
+				draw()
+			end)
+		end
+		K.label(body, "Contenu")
+		K.segmented(body, { { false, "Clean (radio)" }, { true, "Explicite 🅴" } }, d.ex, function(v)
+			d.ex = v
+			draw()
+		end)
+		K.small(body, d.ex and "Explicite : +6 % de streams, mais la radio le diffuse deux fois moins." or "Clean : diffusion radio normale.")
+	end
+
+	local function stepProd()
+		K.title(body, "🎚️ Production", 24)
+		K.label(body, "Studio")
+		for i, s in D.STUDIOS do
+			K.option(body, {
+				icon = STUDIO_ICON[i], title = s.n, sub = "+" .. s.p .. " potentiel · zone de visée " .. s.z .. " %",
+				right = s.c > 0 and D.eur(s.c) or "Gratuit", selected = d.st == i,
+			}, function()
+				d.st = i
+				draw()
+			end)
+		end
+		K.label(body, "Production")
+		for i, p in D.PRODS do
+			K.option(body, {
+				icon = PROD_ICON[i], title = p.n, sub = "+" .. p.p .. " potentiel · trait " .. (p.s >= 100 and "très rapide" or p.s >= 85 and "rapide" or p.s >= 65 and "posé" or "lent"),
+				right = p.c > 0 and D.eur(p.c) or "Gratuit", selected = d.pr == i,
+			}, function()
+				d.pr = i
+				draw()
+			end)
+		end
+	end
+
+	local function stepFeat()
+		K.title(body, "🎤 Featuring", 24)
+		K.small(body, "Un invité populaire augmente le potentiel et t'ouvre ses fans dans sa région.")
+		K.option(body, { icon = "🙅", title = "Personne", sub = "Solo, 100 % toi", right = "Gratuit", selected = d.ft == nil }, function()
+			d.ft = nil
+			draw()
+		end)
+		for _, f in A.state.feats do
+			K.option(body, {
+				icon = "⭐", title = f.n, sub = f.g .. " · popularité " .. math.round(f.p) .. " · " .. D.RN[f.r],
+				right = D.eur(f.c), selected = d.ft == f.id,
+			}, function()
+				d.ft = f.id
+				draw()
+			end)
+		end
+	end
+
+	local function stepRecap()
+		local p, c = pot(A), cost(A)
+		K.title(body, "📋 Récap", 24)
+		local card = K.glass(body, { gap = 6, pad = 20 })
+		card:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+		K.label(card, "Potentiel").TextXAlignment = K.CENTER
+		K.gradText(card, tostring(p), 72, p >= 80 and T.MINTSEQ or T.SIGNATURE, { ax = K.CENTER })
+		K.progress(card, p / 100, { h = 10 })
+		K.small(card, "La qualité finale dépend de ta précision en cabine (jusqu'à -45 %).").TextXAlignment = K.CENTER
+		local f = d.ft and featById(A, d.ft)
+		local list = K.glass(body, { gap = 8 })
+		for _, x in {
+			{ "Titre", d.t },
+			{ "Style", (D.GENRE_ICON[d.g] or "") .. " " .. d.g },
+			{ "Thème", (D.THEME_ICON[d.th] or "") .. " " .. d.th },
+			{ "Contenu", d.ex and "Explicite" or "Clean" },
+			{ "Studio", D.STUDIOS[d.st].n },
+			{ "Production", D.PRODS[d.pr].n },
+			{ "Featuring", f and f.n or "Personne" },
+		} do
+			local r = K.box(list, UDim2.new(1, 0, 0, 22))
+			K.text(r, x[1], { size = 14, color = C.mute, sz = UDim2.new(0.4, 0, 1, 0), auto = K.NONE })
+			local v = K.text(r, x[2], { size = 15, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0.6, 0, 1, 0), auto = K.NONE, wrap = false })
+			v.Position = UDim2.fromScale(0.4, 0)
+		end
+		K.line(list)
+		local tot = K.box(list, UDim2.new(1, 0, 0, 30))
+		K.text(tot, "Coût total", { size = 17, w = "heavy", sz = UDim2.new(0.5, 0, 1, 0), auto = K.NONE })
+		local tv = K.text(tot, c > 0 and D.eur(c) or "Gratuit", { size = 20, w = "heavy", ax = K.RIGHT, color = A.state.money >= c and C.mint or C.coral, sz = UDim2.new(0.5, 0, 1, 0), auto = K.NONE })
+		tv.Position = UDim2.fromScale(0.5, 0)
+		K.small(list, "Tu ne paies qu'à la fin de l'enregistrement.", C.dim)
+	end
+
+	function draw()
+		local pos = body.CanvasPosition
+		for _, ch in body:GetChildren() do
+			if ch:IsA("GuiObject") then
+				ch:Destroy()
+			end
+		end
+		for _, ch in footer:GetChildren() do
+			if ch:IsA("GuiObject") then
+				ch:Destroy()
+			end
+		end
+		drawStepper()
+		if step == 1 then
+			stepConcept()
+		elseif step == 2 then
+			stepProd()
+		elseif step == 3 then
+			stepFeat()
+		else
+			stepRecap()
+		end
+		task.defer(function()
+			body.CanvasPosition = pos
+		end)
+		local fr = K.box(footer, UDim2.fromScale(1, 1))
+		K.hlist(fr, 10)
+		if step > 1 then
+			K.button(fr, "Retour", { sz = UDim2.new(0.34, -5, 1, 0) }, function()
+				step -= 1
+				body.CanvasPosition = Vector2.zero
+				draw()
+			end)
+		end
+		local w = step > 1 and UDim2.new(0.66, -5, 1, 0) or UDim2.new(1, 0, 1, 0)
+		if step < 4 then
+			K.button(fr, "Suivant  ›", { style = "primary", sz = w, size = 17 }, function()
+				if step == 1 and (D.clip((d.t or ""):gsub("^%s+", ""), 30) == "") then
+					A.toast("Donne un titre à ton son.")
+					return
+				end
+				step += 1
+				body.CanvasPosition = Vector2.zero
+				draw()
+			end)
+		else
+			local c = cost(A)
+			K.button(fr, "Entrer en cabine  🎙️", {
+				style = "primary", sz = w, size = 17, disabled = A.state.money < c or (A.state.drafts or 0) >= D.MAX_DRAFTS,
+				why = (A.state.drafts or 0) >= D.MAX_DRAFTS and "Trop de sons en attente : sors-en quelques-uns." or "Pas assez d'argent.",
+			}, function()
+				close(true)
+				St.booth(A)
+			end)
+		end
+	end
+	draw()
+end
+
+---------------------------------------------------------------- projets (EP / album)
+function St.project(A)
+	local D = A.D
+	local sel, order = {}, {}
+	local p, close = A.modal({ dismiss = true })
+	K.title(p, "💿 Nouveau projet", 24)
+	K.small(p, "3 à 6 titres : EP. 7 titres ou plus : album. Les inédits sortent avec le projet.")
+	local tb = K.input(p, D.AL[math.random(#D.AL)], "Titre du projet", 30)
+	local list = K.box(p, nil)
+	K.vlist(list, 6)
+	local info = K.text(p, "", { size = 14, w = "bold" })
+	local goBtn
+	local function refresh()
+		local n = #order
+		info.Text = n < 3 and string.format("%d titre%s choisi%s · il en faut au moins 3", n, n > 1 and "s" or "", n > 1 and "s" or "")
+			or string.format("%s de %d titres", n >= 7 and "Album" or "EP", n)
+		info.TextColor3 = n < 3 and C.mute or C.mint
+		if goBtn then
+			goBtn.TextTransparency = n < 3 and 0.5 or 0
+		end
+	end
+	for _, s in A.state.songs do
+		if not s.inAlb then
+			local b = new("TextButton", {
+				Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = K.AUTO_Y, BackgroundColor3 = C.white,
+				BackgroundTransparency = 0.95, Text = "", AutoButtonColor = false,
+			})
+			K.corner(b, 14)
+			local st = K.stroke(b, C.white, 1, 0.88)
+			K.pad(b, 8, 10)
+			K.hlist(b, 10)
+			K.cover(b, s.t, 42, { D = D })
+			K.text(b, "<b>" .. K.esc(s.t) .. "</b>\n" .. K.span("qualité " .. s.q .. " · " .. (s.out and "déjà sorti" or "inédit"), T.HEX.mute, 13), { rich = true, sz = UDim2.new(1, -96, 0, 0) })
+			local check = new("TextLabel", { Parent = b, Size = UDim2.new(0, 26, 0, 26), BackgroundColor3 = C.white, BackgroundTransparency = 0.9, Text = "", TextColor3 = C.white, TextSize = 15, FontFace = T.font("heavy") })
+			K.round(check)
+			b.Activated:Connect(function()
+				if sel[s.id] then
+					sel[s.id] = nil
+					table.remove(order, table.find(order, s.id))
+					st.Color, st.Transparency = C.white, 0.88
+					check.Text, check.BackgroundTransparency = "", 0.9
+					check.BackgroundColor3 = C.white
+				else
+					sel[s.id] = true
+					table.insert(order, s.id)
+					st.Color, st.Transparency = C.pink, 0
+					check.Text, check.BackgroundTransparency = "✓", 0
+					check.BackgroundColor3 = C.pink
+				end
+				refresh()
+			end)
+		end
+	end
+	local r = K.box(p, UDim2.new(1, 0, 0, 52))
+	K.hlist(r, 10)
+	K.button(r, "Annuler", { sz = UDim2.new(0.4, -5, 1, 0) }, close)
+	goBtn = K.button(r, "Sortir le projet", { style = "primary", sz = UDim2.new(0.6, -5, 1, 0), size = 16 }, function()
+		if #order < 3 then
+			A.toast("Choisis au moins 3 titres.")
+			return
+		end
+		close()
+		A.call("project", { title = tb.Text, ids = order })
+	end)
+	refresh()
+end
+
+---------------------------------------------------------------- page Studio
+local TABS = { { "ready", "Prêts" }, { "albums", "Projets" }, { "out", "Sortis" } }
+
+local function songMeta(D, s)
+	local parts = {}
+	if s.feat then
+		table.insert(parts, "feat. " .. K.esc(s.feat))
+	end
+	table.insert(parts, K.esc(s.genre) .. " · " .. K.esc(s.th))
+	if s.ex then
+		table.insert(parts, "🅴")
+	end
+	return table.concat(parts, " · ")
+end
+
+function St.page(A)
+	local D, S, page = A.D, A.state, A.page
+	K.title(page, "Studio", 30)
+
+	-- Talent
+	local tc = K.glass(page, { gap = 10 })
+	local tr = K.box(tc, UDim2.new(1, 0, 0, 44))
+	local tl = K.text(tr, "🎹 Talent  " .. K.span(S.skill .. " / 100", T.HEX.mute, 15), { rich = true, size = 18, w = "heavy", sz = UDim2.new(1, -150, 1, 0), auto = K.NONE })
+	tl.Position = UDim2.new(0, 0, 0, 0)
+	local c = D.costs(S.fans, S.skill)
+	local bb = K.button(tr, "Bosser · " .. D.eur(c.train.m), { h = 40, size = 14, disabled = S.energy < c.train.e or S.money < c.train.m, why = S.energy < c.train.e and "Trop fatigué." or "Pas assez d'argent." }, function()
+		A.call("act", { k = "train" })
+	end)
+	bb.AnchorPoint, bb.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+	K.progress(tc, S.skill / 100, { h = 10, seq = T.COOL })
+	K.small(tc, "Chaque point de talent ajoute du potentiel à tous tes prochains sons.", C.dim)
+
+	-- Grandes actions
+	local g = K.box(page, UDim2.new(1, 0, 0, 132))
+	K.hlist(g, 12)
+	local avail = 0
+	for _, s in S.songs do
+		if not s.inAlb then
+			avail += 1
+		end
+	end
+	for i, a in {
+		{ "🎵", "Nouveau son", "Assistant 4 étapes + cabine vocale", T.SIGNATURE, function()
+			St.wizard(A)
+		end, false },
+		{ "💿", "Nouveau projet", avail >= 3 and (avail .. " titres disponibles") or "Il faut 3 sons hors album", T.COOL, function()
+			St.project(A)
+		end, avail < 3 },
+	} do
+		local b = new("TextButton", { Parent = g, Size = UDim2.new(0.5, -6, 1, 0), BackgroundColor3 = C.white, AutoButtonColor = false, Text = "" })
+		K.corner(b, 24)
+		K.grad(b, a[4], 35, NumberSequence.new(a[6] and 0.75 or 0.1))
+		K.stroke(b, C.white, 1, 0.75)
+		K.pad(b, 16)
+		K.vlist(b, 2)
+		K.text(b, a[1], { size = 34 })
+		K.text(b, a[2], { size = 19, w = "heavy" })
+		K.text(b, a[3], { size = 12, w = "bold", color = C.white, transp = 0.25 })
+		K.press(b)
+		b.Activated:Connect(function()
+			if a[6] then
+				A.toast("Il faut au moins 3 sons hors album.")
+				return
+			end
+			a[5]()
+		end)
+		if i == 1 then
+			b.LayoutOrder = 1
+		end
+	end
+
+	-- Listes
+	local nReady = 0
+	for _, s in S.songs do
+		if not s.out then
+			nReady += 1
+		end
+	end
+	K.segmented(page, { { "ready", "Prêts (" .. nReady .. ")" }, { "albums", "Projets (" .. #S.albums .. ")" }, { "out", "Sortis" } }, A.studioTab, function(k)
+		A.studioTab = k
+		A.render(true)
+	end)
+	local box = K.glass(page, { gap = 6, pad = 10 })
+	if A.studioTab == "ready" then
+		if nReady == 0 then
+			K.small(box, "Aucun son en attente. Lance une session !")
+		end
+		for i = #S.songs, 1, -1 do
+			local s = S.songs[i]
+			if not s.out then
+				K.row(box, {
+					left = function(r)
+						K.cover(r, s.t, 52, { D = D })
+					end,
+					lw = 52, rw = 96,
+					text = "<b>" .. K.esc(s.t) .. "</b>  " .. K.span("Q" .. s.q, s.q >= 80 and T.HEX.mint or T.HEX.gold, 13, "heavy") .. "\n" .. K.span(songMeta(D, s), T.HEX.mute, 13),
+					right = function(r)
+						K.button(r, "Sortir", { style = "primary", sz = UDim2.new(0, 96, 0, 40), size = 14, padX = 4 }, function()
+							A.call("release", { id = s.id })
+						end)
+					end,
+				})
+			end
+		end
+	elseif A.studioTab == "albums" then
+		if #S.albums == 0 then
+			K.small(box, "Regroupe au moins 3 sons pour sortir un EP, 7 pour un album.")
+		end
+		for i = #S.albums, 1, -1 do
+			local a = S.albums[i]
+			K.row(box, {
+				left = function(r)
+					K.cover(r, a.t, 64, { D = D })
+				end,
+				lw = 64, rw = 84,
+				text = "<b>" .. K.esc(a.t) .. "</b>  " .. K.span(a.ty, T.HEX.violet, 12, "heavy") .. "\n"
+					.. K.span(a.n .. " titres · sem. " .. a.rel .. " · pic " .. (a.pp and ("n°" .. a.pp) or "—"), T.HEX.mute, 13)
+					.. (a.cert and ("\n" .. K.span("💿 " .. a.cert, T.HEX.gold, 12, "heavy")) or ""),
+				right = function(r)
+					K.text(r, "<b>" .. D.fmt(a.tot) .. "</b>\n" .. K.span("ventes", T.HEX.mute, 12), { rich = true, ax = K.RIGHT, sz = UDim2.new(0, 84, 0, 0) })
+				end,
+			})
+		end
+	else
+		local any = false
+		for i = #S.songs, 1, -1 do
+			local s = S.songs[i]
+			if s.out then
+				any = true
+				K.row(box, {
+					left = function(r)
+						K.cover(r, s.t, 52, { D = D })
+					end,
+					lw = 52, rw = 84,
+					text = "<b>" .. K.esc(s.t) .. "</b>" .. (s.lp and ("  " .. K.span("#" .. s.lp, T.HEX.coral, 13, "heavy")) or "") .. "\n"
+						.. K.span((s.single and "Single" or "Album") .. " · sem. " .. s.rel .. " · pic " .. (s.pp and ("n°" .. s.pp) or "—"), T.HEX.mute, 13)
+						.. (s.cert and ("\n" .. K.span("💿 " .. s.cert, T.HEX.gold, 12, "heavy")) or ""),
+					right = function(r)
+						K.text(r, "<b>" .. D.fmt(s.tot) .. "</b>\n" .. K.span("streams", T.HEX.mute, 12), { rich = true, ax = K.RIGHT, sz = UDim2.new(0, 84, 0, 0) })
+					end,
+				})
+			end
+		end
+		if not any then
+			K.small(box, "Pas encore de sortie.")
+		end
+	end
+end
+
+return St
+]]></ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[-- Platine : palette, typographie et animations.
+local TweenService = game:GetService("TweenService")
+
+local T = {}
+
+local function hex(h)
+	return Color3.fromHex(h)
+end
+
+T.C = {
+	bg0 = hex("07080F"), bg1 = hex("0E1020"), bg2 = hex("161935"),
+	glass = hex("FFFFFF"), ink = hex("F5F6FB"), mute = hex("A4A9C6"), dim = hex("6C7194"),
+	coral = hex("FF5A3C"), pink = hex("FF3D8B"), violet = hex("8B5CF6"), indigo = hex("5B6CFF"),
+	mint = hex("3EE6B5"), teal = hex("14B8A6"), gold = hex("FFC542"), plat = hex("D7DEE8"),
+	dia = hex("7DD3FC"), red = hex("FF4D5E"), white = hex("FFFFFF"), black = hex("000000"),
+	-- Bloxboard (appli « magazine » claire)
+	paper = hex("F6F6F3"), paper2 = hex("ECECE7"), ink2 = hex("111114"), mute2 = hex("6B6B73"),
+}
+T.HEX = { mute = "#A4A9C6", dim = "#6C7194", coral = "#FF5A3C", pink = "#FF3D8B", mint = "#3EE6B5", gold = "#FFC542", violet = "#8B5CF6", mute2 = "#6B6B73", dia = "#7DD3FC" }
+
+-- Dégradé signature (corail → rose → violet)
+T.SIGNATURE = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, T.C.coral),
+	ColorSequenceKeypoint.new(0.5, T.C.pink),
+	ColorSequenceKeypoint.new(1, T.C.violet),
+})
+T.MINTSEQ = ColorSequence.new(T.C.mint, T.C.teal)
+T.GOLDSEQ = ColorSequence.new(hex("FFE08A"), hex("F59E0B"))
+T.COOL = ColorSequence.new(T.C.indigo, T.C.violet)
+
+local FAMILY = "rbxasset://fonts/families/BuilderSans.json"
+local W = {
+	reg = Enum.FontWeight.Regular, med = Enum.FontWeight.Medium, bold = Enum.FontWeight.Bold,
+	heavy = Enum.FontWeight.ExtraBold,
+}
+local fontCache = {}
+function T.font(w)
+	w = w or "reg"
+	if not fontCache[w] then
+		fontCache[w] = Font.new(FAMILY, W[w] or Enum.FontWeight.Regular)
+	end
+	return fontCache[w]
+end
+
+-- Couleurs des certifications
+T.CERT = { gold = T.C.gold, plat = T.C.plat, dia = T.C.dia }
+
+function T.tween(o, t, props, style, dir)
+	local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
+end
+
+-- Couleur de pochette stable à partir d'un titre
+function T.coverColors(h)
+	local a = Color3.fromHSV(h, 0.62, 0.95)
+	local b = Color3.fromHSV((h + 0.13) % 1, 0.75, 0.55)
+	return a, b
+end
+
+return T
+]]></ProtectedString></Properties></Item>
+</Item>
 </Item>
 </Item>
 </roblox>
