@@ -8,6 +8,8 @@ local player = Players.LocalPlayer
 local Folder = ReplicatedStorage:WaitForChild("Platine")
 local D = require(Folder:WaitForChild("Data"))
 local Remote = Folder:WaitForChild("Remote")
+local Push = Folder:WaitForChild("Push")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local T = require(script:WaitForChild("Theme"))
 local K = require(script:WaitForChild("Kit"))
 K.D = D
@@ -22,7 +24,7 @@ local A = {
 	D = D, K = K, T = T, player = player,
 	state = nil, hasGame = nil, save = nil,
 	view = "Home", app = nil,
-	studioTab = "ready", bizTab = "label", discTab = "singles",
+	studioTab = "ready", bizTab = "label", discTab = "singles", boardTab = "world", qg = false,
 	chTab = "hot", chSub = nil, chart = nil, board = nil, streamTop = nil,
 	pending = false, cerOpen = false, holdCer = false,
 	draft = { t = "", g = nil, th = "Ambition", st = 1, pr = 1, ft = nil, ex = false },
@@ -86,6 +88,14 @@ local function headerChip()
 	K.pad(f, 0, 12)
 	return f
 end
+-- Bouton « QG » : réduit l'appli pour se balader dans le quartier général 3D
+local qgBtn = new("TextButton", {
+	Parent = chipsRow, Size = UDim2.new(0, 40, 0, 34), BackgroundColor3 = C.white, BackgroundTransparency = 0.9,
+	Text = "🚶", TextSize = 18, FontFace = T.font("heavy"), ZIndex = 5, AutoButtonColor = false,
+})
+K.round(qgBtn)
+K.stroke(qgBtn, C.white, 1, 0.85)
+K.press(qgBtn)
 local dateChip = headerChip()
 local moneyChip = headerChip()
 moneyChip.TextColor3 = C.mint
@@ -163,6 +173,9 @@ function A.toast(msg)
 	toastId += 1
 	local id = toastId
 	toastF.Text = msg
+	if A.qg and A.hudToast then
+		A.hudToast(msg)
+	end
 	T.tween(toastF, 0.45, { Position = UDim2.new(0.5, 0, 0, 14) }, Enum.EasingStyle.Back)
 	task.delay(3, function()
 		if toastId == id then
@@ -343,6 +356,12 @@ function A.go(v)
 	A.render(false)
 end
 
+function A.wizard()
+	if A.state then
+		Studio.wizard(A)
+	end
+end
+
 function A.openApp(name)
 	A.app = name
 	A.render(false)
@@ -470,6 +489,118 @@ RunService.RenderStepped:Connect(function()
 		end
 	elseif worldVinyl.Parent then
 		worldVinyl:PivotTo(worldBase * CFrame.Angles((t * 1.2) % (math.pi * 2), 0, 0))
+	end
+end)
+
+---------------------------------------------------------------- quartier général 3D
+-- Mode QG : l'appli se replie, le joueur se balade ; les zones lumineuses (touche E) rouvrent la bonne page.
+local hud = new("Frame", {
+	Parent = gui, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.new(0, 0, 0, 56),
+	AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.bg2, BackgroundTransparency = 0.12, Visible = false, ZIndex = 50,
+})
+K.round(hud)
+K.grad(K.stroke(hud, C.white, 1.5, 0.2), T.SIGNATURE, 0)
+K.pad(hud, 8, 10, 8, 18)
+K.hlist(hud, 12)
+local hudInfo = K.text(hud, "", { size = 15, w = "heavy", rich = true, sz = UDim2.new(0, 0, 1, 0), auto = Enum.AutomaticSize.X, wrap = false })
+hudInfo.ZIndex = 50
+local hudBtn = K.button(hud, "Ouvrir Platine", { style = "primary", sz = UDim2.new(0, 190, 0, 40), size = 15, icon = "📱" }, function()
+	A.setQG(false)
+end)
+hudBtn.ZIndex = 50
+local hudTip = K.text(gui, "Approche-toi d'une zone lumineuse et appuie sur E", {
+	size = 14, w = "bold", color = C.white, ax = K.CENTER, sz = UDim2.new(0, 420, 0, 0),
+})
+hudTip.AnchorPoint, hudTip.Position, hudTip.Visible, hudTip.ZIndex = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 76), false, 50
+hudTip.TextStrokeTransparency = 0.5
+function A.hudToast(msg)
+	hudTip.Text = msg
+	task.delay(4, function()
+		if hudTip.Text == msg then
+			hudTip.Text = "Approche-toi d'une zone lumineuse et appuie sur E"
+		end
+	end)
+end
+
+function A.setQG(on)
+	A.qg = on
+	root.Visible = not on
+	bg.Visible = not on
+	for _, b in blobs do
+		b.f.Visible = not on
+	end
+	blur.Enabled = not on
+	hud.Visible = on
+	hudTip.Visible = on
+	if on and A.state then
+		hudInfo.Text = K.esc(A.state.artist) .. "  " .. K.span("An " .. D.year(A.state.week) .. " · S" .. D.woy(A.state.week) .. " · " .. D.eur(A.state.money), T.HEX.mute, 13)
+	elseif on then
+		hudInfo.Text = "PLATINE"
+	end
+end
+qgBtn.Activated:Connect(function()
+	A.setQG(true)
+end)
+
+local ZONES = {
+	studio = function()
+		A.go("Studio")
+		A.wizard()
+	end,
+	biz = function()
+		A.go("Biz")
+	end,
+	disco = function()
+		A.view = "Phone"
+		A.openApp("disco")
+	end,
+	charts = function()
+		A.view, A.chTab = "Phone", "hot"
+		A.openApp("bloxboard")
+	end,
+	stage = function()
+		A.boardTab = "server"
+		A.go("Board")
+	end,
+	board = function()
+		A.boardTab = "server"
+		A.go("Board")
+	end,
+}
+ProximityPromptService.PromptTriggered:Connect(function(prompt, who)
+	if who ~= player or prompt.Name ~= "PlatineZone" then
+		return
+	end
+	local f = ZONES[prompt:GetAttribute("Zone")]
+	A.setQG(false)
+	if f and A.hasGame and A.state then
+		f()
+	end
+end)
+
+---------------------------------------------------------------- notifications multijoueur
+Push.OnClientEvent:Connect(function(m)
+	if type(m) ~= "table" then
+		return
+	end
+	if m.k == "invite" then
+		if A.qg then
+			A.setQG(false)
+		end
+		Overlays.invite(A, m)
+	elseif m.k == "battle" then
+		if A.qg then
+			A.setQG(false)
+		end
+		if type(m.r) == "table" then
+			Overlays.battle(A, m.r)
+		end
+		A.call("init")
+	elseif m.k == "refresh" then
+		A.toast(m.t)
+		A.call("init")
+	elseif type(m.t) == "string" then
+		A.toast(m.t)
 	end
 end)
 

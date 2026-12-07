@@ -340,7 +340,7 @@ function Engine.new(name, genre, home)
 		hype = 10, energy = 100, skill = 20, songs = {}, albums = {}, arts = arts, ns = {}, na = {},
 		offers = {}, tours = {}, merch = {}, awards = {}, years = {}, ye = { y = 1, s = {}, a = {} },
 		hist = {}, log = { "Bienvenue ! Enregistre ton premier son au studio." }, ach = {},
-		meArt = {}, news = {}, feed = {}, ml = 0,
+		meArt = {}, news = {}, feed = {}, ml = 0, pfeats = {}, rivals = 0,
 	}
 	for _ = 1, 170 do
 		table.insert(S.ns, npcSong(S, math.floor(rnd(0, 22))))
@@ -357,10 +357,11 @@ function Engine.fix(S)
 	for _, k in { "songs", "albums", "arts", "ns", "na", "offers", "tours", "awards", "hist", "log" } do
 		S[k] = S[k] or {}
 	end
-	for _, k in { "merch", "years", "ach", "meArt", "news", "feed" } do
+	for _, k in { "merch", "years", "ach", "meArt", "news", "feed", "pfeats" } do
 		S[k] = S[k] or {}
 	end
 	S.ml = S.ml or 0
+	S.rivals = S.rivals or 0
 	S.ye = S.ye or { y = 1, s = {}, a = {} }
 	S.ye.s = S.ye.s or {}
 	S.ye.a = S.ye.a or {}
@@ -419,7 +420,7 @@ function Engine.charts(S, weekly)
 		r.pos = i
 	end
 
-	-- Artist 100 : points cumulés de tous les titres de chaque artiste
+	-- Top Artistes : points cumulés de tous les titres de chaque artiste
 	local artById = {}
 	for _, a in S.arts do
 		artById[a.id] = a
@@ -690,6 +691,8 @@ local function ceremony(S, y)
 	S.cer = { y = y, cats = cats, seen = false, won = won }
 end
 
+local rivalry, clash -- définis plus bas (section rivalité)
+
 function Engine.nextWeek(S)
 	local W, F0, m0, msgs, lab = S.week, fans(S), S.money, {}, S.label
 	local F = math.max(1, F0)
@@ -741,7 +744,7 @@ function Engine.nextWeek(S)
 		local deep = s.single and 1 or 0.35
 		local fm = ((s.fp or 0) > 0) and (1 + s.fp / 150) or 1
 		s.w = (s.q / 100) ^ 1.3 * (3 * F ^ 0.9 + 4000) * (0.6 + S.hype / 60) * decay * vir * deep * fm
-			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * (s.ex and 1.06 or 1) * rnd(0.88, 1.12)
+			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * (s.ex and 1.06 or 1) * ((s.diss and age < 4) and 1.3 or 1) * rnd(0.88, 1.12)
 		s.s = s.w / 500 * (1 + S.hype / 100)
 		s.ra = s.w * (lab and lab.radio or 0.15) * (s.ex and 0.5 or 1) * rnd(0.8, 1.2)
 		s.pts = s.w + s.s * 80 + s.ra * 0.3
@@ -871,23 +874,23 @@ function Engine.nextWeek(S)
 	local best = C.mine[1]
 	if best then
 		if best.pos <= 100 then
-			table.insert(msgs, 1, string.format("« %s » est n°%d au Bloxboard Hot 100.", best.t, best.pos))
+			table.insert(msgs, 1, string.format("« %s » est n°%d au Bloxboard Top 100.", best.t, best.pos))
 		else
-			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Bloxboard Hot 100.", best.t))
+			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Bloxboard Top 100.", best.t))
 		end
 	end
 	local bestA = C.mineA[1]
 	if bestA and bestA.pos <= 200 then
-		table.insert(msgs, string.format("« %s » est n°%d au Bloxboard 200.", bestA.t, bestA.pos))
+		table.insert(msgs, string.format("« %s » est n°%d au Top Albums.", bestA.t, bestA.pos))
 	end
 	local B, BA, FF = S.best or 1e9, S.bestA or 1e9, fans(S)
 	for _, c in {
-		{ "t100", B <= 100, "Première entrée au Bloxboard Hot 100 !" },
-		{ "t40", B <= 40, "Top 40 du Bloxboard Hot 100 !" },
+		{ "t100", B <= 100, "Première entrée au Bloxboard Top 100 !" },
+		{ "t40", B <= 40, "Top 40 du Bloxboard Top 100 !" },
 		{ "t10", B <= 10, "Top 10 ! Tout le monde parle de toi." },
-		{ "n1", B == 1, "NUMÉRO 1 AU BLOXBOARD HOT 100 !" },
-		{ "a1", BA == 1, "Ton album est n°1 du Bloxboard 200 !" },
-		{ "art1", (S.bestArt or 1e9) == 1, "Tu es l'artiste n°1 du Bloxboard Artist 100 !" },
+		{ "n1", B == 1, "NUMÉRO 1 AU BLOXBOARD TOP 100 !" },
+		{ "a1", BA == 1, "Ton album est n°1 du Top Albums !" },
+		{ "art1", (S.bestArt or 1e9) == 1, "Tu es l'artiste n°1 du Top Artistes !" },
 		{ "f10k", FF >= 1e4, "10 000 fans !" },
 		{ "f100k", FF >= 1e5, "100 000 fans !" },
 		{ "f1m", FF >= 1e6, "Un million de fans !" },
@@ -921,7 +924,7 @@ function Engine.nextWeek(S)
 		table.insert(msgs, "Certification ! " .. c)
 	end
 
-	-- mouvements de tes titres au Hot 100
+	-- mouvements de tes titres au Top 100
 	local moves = {}
 	for _, r in C.mine do
 		if r.pos <= 100 and #moves < 5 then
@@ -938,6 +941,7 @@ function Engine.nextWeek(S)
 		ml += S.hist[i]
 	end
 	S.ml = math.round(ml * 0.6)
+	rivalry(S, C, W, msgs)
 	Engine.weeklyMedia(S, C, W, certs)
 	S.log = (#msgs > 0) and msgs or { "Semaine calme." }
 	S.week += 1
@@ -1020,9 +1024,9 @@ function Engine.weeklyMedia(S, C, W, certs)
 	local n1 = C.hot[1]
 	if n1 then
 		if (n1.o.n1 or 0) > 1 then
-			add("n1", string.format("« %s » de %s reste n°1 du Hot 100 pour la %de semaine.", n1.t, n1.a, n1.o.n1))
+			add("n1", string.format("« %s » de %s reste n°1 du Top 100 pour la %de semaine.", n1.t, n1.a, n1.o.n1))
 		else
-			add("n1", string.format("« %s » de %s prend la tête du Hot 100.", n1.t, n1.a))
+			add("n1", string.format("« %s » de %s prend la tête du Top 100.", n1.t, n1.a))
 		end
 	end
 	local debut, gain, gainV = nil, nil, 0
@@ -1042,15 +1046,15 @@ function Engine.weeklyMedia(S, C, W, certs)
 	end
 	local a1 = C.alb[1]
 	if a1 then
-		add("alb", string.format("« %s » de %s en tête du Bloxboard 200 avec %s ventes.", a1.t, a1.a, D.fmt(a1.v)))
+		add("alb", string.format("« %s » de %s en tête du Top Albums avec %s ventes.", a1.t, a1.a, D.fmt(a1.v)))
 	end
 	local ar1 = C.art[1]
 	if ar1 then
-		add("art", string.format("%s est l'artiste n°1 du Bloxboard Artist 100.", ar1.t))
+		add("art", string.format("%s est l'artiste n°1 du Top Artistes.", ar1.t))
 	end
 	local mine = C.mine[1]
 	if mine and mine.pos <= 100 then
-		add("me", string.format("%s place « %s » au n°%d du Hot 100.", S.artist, mine.t, mine.pos))
+		add("me", string.format("%s place « %s » au n°%d du Top 100.", S.artist, mine.t, mine.pos))
 	end
 	for _, c in certs do
 		add("cert", S.artist .. " certifié — " .. c .. ".")
@@ -1075,7 +1079,7 @@ function Engine.weeklyMedia(S, C, W, certs)
 		end
 	end
 	if mine and mine.pos <= 10 then
-		post(S, "@bloxboard", "Bloxboard", string.format("%s est dans le top 10 du Hot 100 avec « %s » (n°%d) 📈", me, mine.t, mine.pos), 500 + F * 0.01, true, true)
+		post(S, "@bloxboard", "Bloxboard", string.format("%s est dans le top 10 du Top 100 avec « %s » (n°%d) 📈", me, mine.t, mine.pos), 500 + F * 0.01, true, true)
 	end
 	for _, c in certs do
 		post(S, "@bloxboard", "Bloxboard", "💿 " .. S.artist .. " : " .. c, 300 + F * 0.008, true, true)
@@ -1092,6 +1096,189 @@ function Engine.weeklyMedia(S, C, W, certs)
 	while #S.feed > 30 do
 		table.remove(S.feed)
 	end
+end
+
+
+---------------------------------------------------------------- rivalité
+-- Un artiste proche de toi au Top Artistes devient ton rival. Chaque semaine, celui qui est
+-- devant l'autre marque un point. Le rival peut sortir un diss ; tu réponds avec un diss track
+-- (option de l'assistant) et le clash se joue à la sortie. 8 semaines de suite devant lui = rivalité gagnée.
+local DISS = { "Pas de place pour deux", "Copie conforme", "Fin de règne", "Trop tard", "Petit joueur",
+	"Message reçu", "Retour à l'envoyeur", "Couronne en plastique", "Faux départ", "Dernier avertissement" }
+local PROVOKE = { "Le trône, c'est pour moi. Que le meilleur gagne 😤", "Tu fais du bruit… on va voir combien de temps 👀",
+	"Il paraît qu'on se compare à moi. Mauvaise idée.", "Rendez-vous au Top Artistes. Je t'attends." }
+
+local function artPos(C, id)
+	for _, r in C.art do
+		if not r.me and r.o and r.o.id == id then
+			return r.pos
+		end
+	end
+	return nil
+end
+local function pushNews(S, k, t)
+	table.insert(S.news, 1, { w = S.week, k = k, t = t })
+	while #S.news > 40 do
+		table.remove(S.news)
+	end
+end
+
+local function pickRival(S, C)
+	local mine = C.mineArt and C.mineArt.pos or 110
+	local best, bd
+	for _, r in C.art do
+		if not r.me and r.o and r.o.id and r.o.n then
+			local d = math.abs(mine - r.pos) * (r.pos < mine and 1 or 1.6)
+			if r.o.g == S.genre then
+				d *= 0.6
+			end
+			if mine <= 100 and d < 1 then
+				d = 1
+			end
+			if not bd or d < bd then
+				best, bd = r.o, d
+			end
+		end
+	end
+	return best
+end
+
+rivalry = function(S, C, W, msgs)
+	local R = S.rival
+	if not R then
+		if W >= 6 and anyOut(S) and W >= (S.rivalCd or 0) then
+			local a = pickRival(S, C)
+			if a then
+				S.rival = { id = a.id, n = a.n, g = a.g, since = W, me = 0, them = 0, streak = 0 }
+				table.insert(msgs, a.n .. " te provoque : c'est ton nouveau rival ! Passe devant au Top Artistes.")
+				pushNews(S, "rival", string.format("Ça chauffe entre %s et %s : une nouvelle rivalité est née.", S.artist, a.n))
+				post(S, handle(a.n), a.n, pick(PROVOKE), a.p * a.p * rnd(3, 8), a.p > 60, false)
+			end
+		end
+		return
+	end
+	local a = findBy(S.arts, R.id)
+	if not a then
+		S.rival = nil
+		return
+	end
+	local rp = artPos(C, R.id) or 999
+	local mp = C.mineArt and C.mineArt.pos or 999
+	R.pos = rp < 999 and rp or nil
+	R.mypos = mp < 999 and mp or nil
+	local ahead = mp < rp
+	if mp ~= rp then
+		if ahead then
+			R.me += 1
+			R.streak = math.max(1, R.streak + 1)
+		else
+			R.them += 1
+			R.streak = math.min(-1, R.streak - 1)
+		end
+	end
+	if R.ahead == false and ahead then
+		S.hype = math.min(100, S.hype + 6)
+		table.insert(msgs, "Tu passes devant " .. a.n .. " au Top Artistes !")
+		pushNews(S, "rival", string.format("%s dépasse son rival %s au Top Artistes.", S.artist, a.n))
+	end
+	R.ahead = ahead
+
+	if R.beef then
+		if W >= R.beef.w + 4 then
+			S.hype = math.max(0, S.hype - 12)
+			R.them += 2
+			R.last = { w = W, win = false, t = R.beef.t, why = "silence" }
+			table.insert(msgs, "Tu n'as pas répondu au diss de " .. a.n .. ". Les fans trouvent ça louche… (hype en baisse)")
+			pushNews(S, "beef", string.format("%s laisse le diss de %s sans réponse.", S.artist, a.n))
+			R.beef = nil
+		end
+	elseif W - R.since >= 2 and RNG:NextNumber() < 0.08 then
+		R.beef = { w = W, t = pick(DISS), q = math.clamp(a.p * 0.6 + 35 + rnd(-10, 15), 30, 99) }
+		table.insert(msgs, string.format("%s sort « %s », un diss contre toi ! Réponds avec un diss track (Studio) avant 3 semaines.", a.n, R.beef.t))
+		pushNews(S, "beef", string.format("Clash : %s attaque %s avec « %s ».", a.n, S.artist, R.beef.t))
+		post(S, handle(a.n), a.n, string.format("« %s » est dispo. %s, à toi de jouer 🎤", R.beef.t, handle(S.artist)), a.p * a.p * rnd(5, 12), a.p > 60, false)
+	end
+
+	if R.streak >= 8 then
+		S.hype = math.min(100, S.hype + 15)
+		addFans(S, S.home, a.p * 60)
+		S.rivals = (S.rivals or 0) + 1
+		S.rivalCd = W + 4
+		S.ach.rival = 1
+		table.insert(msgs, "Rivalité gagnée ! " .. a.n .. " n'arrive plus à suivre. 🏆")
+		pushNews(S, "rival", string.format("%s remporte sa rivalité contre %s.", S.artist, a.n))
+		S.rival = nil
+	end
+end
+
+clash = function(S, s)
+	local R = S.rival
+	local a = R and R.id == s.diss and findBy(S.arts, R.id)
+	if not a then
+		return nil
+	end
+	local answer = R.beef ~= nil
+	local them = R.beef and R.beef.q or math.clamp(a.p * 0.6 + 35 + rnd(-10, 15), 30, 99)
+	local mine = s.q + S.hype * 0.08 + rnd(-10, 10) + (answer and 6 or 0)
+	local win = mine >= them
+	local msg
+	if win then
+		local g = math.round(math.min(fans(S) * (answer and 0.03 or 0.02), 5e5) + a.p * 40)
+		for _, k in RK do
+			addFans(S, k, g * (k == S.home and 0.6 or 0.4 / (#RK - 1)))
+		end
+		S.hype = math.min(100, S.hype + 20)
+		a.p = math.max(10, a.p - 5)
+		R.me += 3
+		msg = string.format("Clash remporté ! « %s » met %s KO : +%s fans.", s.t, a.n, D.fmt(g))
+		pushNews(S, "clash", string.format("%s gagne le clash contre %s avec « %s ».", S.artist, a.n, s.t))
+		post(S, "@bloxboard", "Bloxboard", string.format("🥊 Le public a tranché : %s remporte le clash contre %s.", S.artist, a.n), 800 + fans(S) * 0.01, true, true)
+	else
+		S.hype = math.max(0, S.hype - 15)
+		R.them += 3
+		a.p = math.min(100, a.p + 2)
+		msg = string.format("Clash perdu… Le public préfère %s. Travaille ton prochain son.", a.n)
+		pushNews(S, "clash", string.format("%s prend le dessus sur %s dans leur clash.", a.n, S.artist))
+		post(S, handle(a.n), a.n, "C'était trop facile 😴", a.p * a.p * rnd(6, 14), a.p > 60, false)
+	end
+	R.last = { w = S.week, win = win, t = s.t, why = answer and "réponse" or "attaque" }
+	R.beef = nil
+	s.clash = win and "win" or "lose"
+	return msg
+end
+
+---------------------------------------------------------------- battles entre joueurs
+-- Puissance de scène : talent, hype, meilleur son, et une part de chance.
+function Engine.battlePower(S)
+	local bq = 0
+	for _, s in S.songs do
+		if s.out then
+			bq = math.max(bq, s.q)
+		end
+	end
+	return math.round(S.skill * 0.6 + S.hype * 0.4 + bq * 0.5 + rnd(0, 25))
+end
+function Engine.battleResult(S, win, opp, oppFans)
+	S.energy = math.max(0, S.energy - 20)
+	S.battles = S.battles or { w = 0, l = 0 }
+	local F = fans(S)
+	local g, msg
+	if win then
+		-- le gain dépend du plus petit des deux publics : battre un débutant ne rapporte presque rien
+		g = math.round(20 + math.min(oppFans, F) * 0.05)
+		S.hype = math.min(100, S.hype + 15)
+		S.battles.w += 1
+		msg = string.format("Battle gagnée contre %s : +%s fans !", opp, D.fmt(g))
+		pushNews(S, "battle", string.format("%s remporte une battle en live contre %s.", S.artist, opp))
+	else
+		g = math.round(5 + math.min(oppFans, F) * 0.01)
+		S.hype = math.max(0, S.hype - 5)
+		S.battles.l += 1
+		msg = string.format("Battle perdue contre %s. Le public t'a quand même remarqué : +%s fans.", opp, D.fmt(g))
+	end
+	addFans(S, S.home, g)
+	table.insert(S.log, 1, msg)
+	return msg, g
 end
 
 ---------------------------------------------------------------- actions
@@ -1140,7 +1327,25 @@ function Engine.featA(S)
 	sortBy(copy, function(a)
 		return a.p
 	end)
-	return slice(copy, 10)
+	local list = slice(copy, 10)
+	-- featurings conclus avec de vrais joueurs du serveur (gratuits)
+	for _, f in S.pfeats do
+		table.insert(list, 1, { id = f.id, n = f.n, g = f.g, r = f.r, p = f.p, pl = true })
+	end
+	return list
+end
+
+-- Featuring accepté entre deux joueurs : chacun peut inviter l'autre sur un son.
+function Engine.addPlayerFeat(S, uid, name, genre, home, F)
+	local id = "u" .. tostring(uid)
+	S.pfeats = filter(S.pfeats, function(f)
+		return f.id ~= id
+	end)
+	local p = math.clamp(math.round(12 + math.log10(math.max(10, F)) * 11), 15, 99)
+	table.insert(S.pfeats, 1, { id = id, n = name, g = genre, r = home, p = p, w = S.week })
+	while #S.pfeats > 5 do
+		table.remove(S.pfeats)
+	end
 end
 
 -- d = { t, g, th, st, pr, ft }, accs = précisions des 4 prises (0.1 à 1)
@@ -1167,8 +1372,11 @@ function Engine.record(S, d, accs)
 	if drafts >= D.MAX_DRAFTS then
 		return "Trop de sons en attente (" .. D.MAX_DRAFTS .. "). Sors-en quelques-uns d'abord.", false
 	end
+	if d.diss and not S.rival then
+		return "Tu n'as pas de rival à clasher pour l'instant.", false
+	end
 	local featP = f and f.p or nil
-	local c = D.cost(d, featP)
+	local c = D.cost(d, (f and not f.pl) and featP or nil)
 	if S.money < c then
 		return "Pas assez d'argent.", false
 	end
@@ -1188,8 +1396,13 @@ function Engine.record(S, d, accs)
 	table.insert(S.songs, {
 		id = "m" .. uid(), t = d.t, genre = d.g, th = d.th, q = q, out = false, single = true,
 		feat = f and f.n or nil, fp = f and f.p or 0, fr = f and f.r or nil, tot = 0, w = 0, wk = 0,
-		ex = d.ex == true,
+		ex = d.ex == true, diss = (d.diss and S.rival) and S.rival.id or nil, pf = (f and f.pl) and true or nil,
 	})
+	if f and f.pl then
+		S.pfeats = filter(S.pfeats, function(x)
+			return x.id ~= f.id
+		end)
+	end
 	return string.format("« %s » enregistré. Qualité %d/100.", d.t, q), true
 end
 
@@ -1202,6 +1415,10 @@ local function releaseSong(S, s, single)
 	s.vir = single and s.q >= 75 and RNG:NextNumber() < (s.q - 70) / 100
 	s.cr = s.cr or Engine.review(s)
 	S.hype = math.clamp(S.hype + (s.cr.sc - 6) * 2, 0, 100)
+	if single and s.diss then
+		return clash(S, s)
+	end
+	return nil
 end
 
 function Engine.release(S, id)
@@ -1209,8 +1426,8 @@ function Engine.release(S, id)
 	if not s or s.out then
 		return "Ce son n'est pas disponible.", false
 	end
-	releaseSong(S, s, true)
-	return string.format("« %s » sort cette semaine. Résultats à la semaine suivante.", s.t), true
+	local cl = releaseSong(S, s, true)
+	return cl or string.format("« %s » sort cette semaine. Résultats à la semaine suivante.", s.t), true
 end
 
 function Engine.project(S, title, ids)
@@ -1332,7 +1549,7 @@ function Engine.snapshot(S, C)
 		table.insert(songs, {
 			id = s.id, t = s.t, genre = s.genre, th = s.th, q = s.q, out = s.out == true, single = s.single == true,
 			feat = s.feat, rel = s.rel, pp = s.pp, wk = s.wk or 0, tot = s.tot or 0, inAlb = inAlb[s.id] == true,
-			w = s.out and (s.w or 0) or 0, lp = s.lp, cert = s.cert, ex = s.ex == true,
+			w = s.out and (s.w or 0) or 0, lp = s.lp, cert = s.cert, ex = s.ex == true, diss = s.diss ~= nil, clash = s.clash,
 			cr = s.cr and { sc = s.cr.sc, o = s.cr.o, q = s.cr.q } or nil,
 		})
 	end
@@ -1350,7 +1567,7 @@ function Engine.snapshot(S, C)
 	end
 	local feats = {}
 	for _, a in Engine.featA(S) do
-		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p), r = a.r })
+		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = a.pl and 0 or D.fcost(a.p), r = a.r, pl = a.pl == true })
 	end
 	local best = C and C.mine[1]
 	local mineArt = C and C.mineArt
@@ -1363,7 +1580,13 @@ function Engine.snapshot(S, C)
 		cer = (S.cer and not S.cer.seen) and S.cer or nil,
 		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0, prev = best.o.lp0 } or nil,
 		artRank = mineArt and mineArt.pos or nil,
-		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed,
+		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed, rivals = S.rivals or 0,
+		battles = S.battles, pfeats = #S.pfeats,
+		rival = S.rival and {
+			n = S.rival.n, g = S.rival.g, pos = S.rival.pos, mypos = S.rival.mypos, me = S.rival.me, them = S.rival.them,
+			streak = S.rival.streak, since = S.rival.since, last = S.rival.last,
+			beef = S.rival.beef and { t = S.rival.beef.t, left = math.max(1, S.rival.beef.w + 4 - S.week) } or nil,
+		} or nil,
 		drafts = (function()
 			local n = 0
 			for _, s in S.songs do
@@ -1377,7 +1600,7 @@ function Engine.snapshot(S, C)
 end
 
 local CT = {
-	hot = "Hot 100", alb = "Bloxboard 200", art = "Artist 100", reg = "Global", str = "Streaming",
+	hot = "Top 100", alb = "Top Albums", art = "Top Artistes", reg = "Global", str = "Streaming",
 	sal = "Ventes", rad = "Radio", ye = "Fin d'année",
 }
 local function mv(r)
@@ -1512,6 +1735,10 @@ local Engine = require(script.Parent:WaitForChild("Engine"))
 local Remote = Instance.new("RemoteFunction")
 Remote.Name = "Remote"
 Remote.Parent = Folder
+-- Notifications serveur → client (invitations, battles, annonces)
+local Push = Instance.new("RemoteEvent")
+Push.Name = "Push"
+Push.Parent = Folder
 
 ---------------------------------------------------------------- DataStores
 local Saves, Board, BoardInfo
@@ -1536,6 +1763,7 @@ local function retry(n, f)
 	return false, res
 end
 
+local invites = {} -- [UserId invité] = { [UserId de l'invitant] = { k = "feat" | "battle", t = os.clock() } }
 local sessions = {} -- [Player] = { S, C, loaded, dirty, busy, canSave }
 
 local function boardEntry(S)
@@ -1605,6 +1833,7 @@ Players.PlayerAdded:Connect(function(player)
 		if ok then
 			if type(data) == "table" and type(data.fansR) == "table" then
 				ses.S = Engine.fix(data)
+				ses.f0 = Engine.fans(ses.S)
 				ses.C = Engine.charts(ses.S, false)
 			end
 		else
@@ -1623,6 +1852,7 @@ Players.PlayerRemoving:Connect(function(player)
 		save(player, ses)
 	end
 	sessions[player] = nil
+	invites[player.UserId] = nil
 end)
 
 game:BindToClose(function()
@@ -1751,6 +1981,7 @@ handlers.create = function(player, ses, p)
 		return { toast = "Le filtre de texte ne répond pas. Réessaie dans un instant." }
 	end
 	ses.S = Engine.new(filtered, p.genre, p.home)
+	ses.f0 = Engine.fans(ses.S)
 	ses.C = Engine.charts(ses.S, false)
 	return { ok = true }
 end
@@ -1776,7 +2007,7 @@ handlers.record = function(player, ses, p)
 	end
 	local d = {
 		t = filtered, g = p.g, th = p.th, st = num(p.st), pr = num(p.pr),
-		ft = type(p.ft) == "string" and p.ft or nil, ex = p.ex == true,
+		ft = type(p.ft) == "string" and p.ft or nil, ex = p.ex == true, diss = p.diss == true,
 	}
 	local msg, ok = Engine.record(ses.S, d, type(p.accs) == "table" and p.accs or {})
 	return { ok = ok, toast = msg }
@@ -1828,6 +2059,24 @@ handlers.charts = function(_, ses, p)
 	return { chart = Engine.chartView(ses.S, ses.C, p.tab, p.sub), readonly = true }
 end
 
+---------------------------------------------------------------- multijoueur : joueurs du serveur
+local function serverRows(player)
+	local rows = {}
+	for pl, ses in sessions do
+		if ses.S and pl.Parent then
+			local F = math.floor(Engine.fans(ses.S))
+			table.insert(rows, {
+				id = pl.UserId, artist = ses.S.artist, genre = ses.S.genre, fans = F,
+				gain = math.max(0, F - (ses.f0 or F)), me = pl == player, week = ses.S.week,
+			})
+		end
+	end
+	table.sort(rows, function(a, b)
+		return a.gain > b.gain or (a.gain == b.gain and a.fans > b.fans)
+	end)
+	return rows
+end
+
 handlers.board = function(player)
 	local rows = {}
 	for _, r in boardRows do
@@ -1835,7 +2084,114 @@ handlers.board = function(player)
 		c.me = r.id == player.UserId
 		table.insert(rows, c)
 	end
-	return { board = { rows = rows, note = boardNote }, readonly = true }
+	return { board = { rows = rows, note = boardNote, server = serverRows(player) }, readonly = true }
+end
+
+local INVITE_TTL = 90
+local function liveSession(id)
+	local pl = Players:GetPlayerByUserId(tonumber(id) or 0)
+	local ses = pl and sessions[pl]
+	if pl and ses and ses.S then
+		return pl, ses
+	end
+	return nil
+end
+
+-- Écran de la scène 3D (voir World) : affiche la dernière battle
+local function stageShow(text)
+	local w = workspace:FindFirstChild("PlatineWorld")
+	local scr = w and w:FindFirstChild("StageScreen")
+	local lbl = scr and scr:FindFirstChild("Body", true)
+	if lbl then
+		lbl.Text = text
+	end
+end
+
+-- Place les deux personnages face à face sur la scène
+local function toStage(pl, x)
+	pcall(function()
+		local root = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			root.CFrame = CFrame.new(x, 6, -44) * CFrame.Angles(0, x < 0 and math.rad(-90) or math.rad(90), 0)
+		end
+	end)
+end
+
+handlers.invite = function(player, ses, p)
+	local k = p.k == "battle" and "battle" or "feat"
+	local to, tses = liveSession(p.to)
+	if not to or to == player then
+		return { toast = "Ce joueur n'est plus disponible.", readonly = true }
+	end
+	if k == "battle" and ses.S.energy < 20 then
+		return { toast = "Il faut 20 d'énergie pour une battle.", readonly = true }
+	end
+	invites[to.UserId] = invites[to.UserId] or {}
+	local prev = invites[to.UserId][player.UserId]
+	if prev and os.clock() - prev.t < 20 then
+		return { toast = "Invitation déjà envoyée, attends sa réponse.", readonly = true }
+	end
+	invites[to.UserId][player.UserId] = { k = k, t = os.clock() }
+	Push:FireClient(to, {
+		k = "invite", kind = k, from = player.UserId, artist = ses.S.artist, genre = ses.S.genre,
+		fans = math.floor(Engine.fans(ses.S)),
+	})
+	local what = k == "battle" and "Défi de battle envoyé à " or "Invitation de featuring envoyée à "
+	return { toast = what .. tses.S.artist .. ".", readonly = true }
+end
+
+handlers.answer = function(player, ses, p)
+	local mine = invites[player.UserId]
+	local from = tonumber(p.from)
+	local inv = mine and from and mine[from]
+	if not inv or os.clock() - inv.t > INVITE_TTL then
+		return { toast = "Cette invitation a expiré.", readonly = true }
+	end
+	mine[from] = nil
+	local fp, fses = liveSession(from)
+	if not fp then
+		return { toast = "Ce joueur a quitté le serveur.", readonly = true }
+	end
+	if p.ok ~= true then
+		Push:FireClient(fp, { k = "toast", t = ses.S.artist .. " a décliné ton invitation." })
+		return { toast = "Invitation déclinée.", readonly = true }
+	end
+	local A, B = fses.S, ses.S
+	if inv.k == "feat" then
+		Engine.addPlayerFeat(A, player.UserId, B.artist, B.genre, B.home, Engine.fans(B))
+		Engine.addPlayerFeat(B, fp.UserId, A.artist, A.genre, A.home, Engine.fans(A))
+		fses.dirty = true
+		Push:FireClient(fp, { k = "refresh", t = "🤝 " .. B.artist .. " accepte le featuring ! Choisis-le à l'étape Featuring du Studio." })
+		return { toast = "🤝 Featuring conclu avec " .. A.artist .. " : choisis-le à l'étape Featuring du Studio." }
+	end
+	-- battle
+	if A.energy < 20 or B.energy < 20 then
+		Push:FireClient(fp, { k = "toast", t = "Battle annulée : il faut 20 d'énergie chacun." })
+		return { toast = "Battle annulée : il faut 20 d'énergie chacun.", readonly = true }
+	end
+	local pa, pb = Engine.battlePower(A), Engine.battlePower(B)
+	local aWin = pa >= pb
+	local FA, FB = Engine.fans(A), Engine.fans(B)
+	local ma, ga = Engine.battleResult(A, aWin, B.artist, FB)
+	local mb, gb = Engine.battleResult(B, not aWin, A.artist, FA)
+	fses.dirty = true
+	setLeaderstat(fp, fses)
+	local result = {
+		a = { id = fp.UserId, artist = A.artist, power = pa, gain = ga },
+		b = { id = player.UserId, artist = B.artist, power = pb, gain = gb },
+		win = aWin and fp.UserId or player.UserId,
+	}
+	toStage(fp, -12)
+	toStage(player, 12)
+	local winner = aWin and A.artist or B.artist
+	stageShow(string.format("⚔️ %s %d — %d %s\n🏆 %s", A.artist, pa, pb, B.artist, winner))
+	Push:FireClient(fp, { k = "battle", r = result, t = ma, refresh = true })
+	for _, pl in Players:GetPlayers() do
+		if pl ~= fp and pl ~= player then
+			Push:FireClient(pl, { k = "toast", t = string.format("⚔️ Battle sur la scène : %s bat %s !", winner, aWin and B.artist or A.artist) })
+		end
+	end
+	return { battle = result, toast = mb }
 end
 
 handlers.reset = function(_, ses)
@@ -1845,6 +2201,26 @@ handlers.reset = function(_, ses)
 end
 
 local NEEDS_GAME = { init = false, create = false, board = false }
+
+-- Écran 3D « Top du serveur » (voir World) : fans gagnés depuis l'arrivée sur le serveur
+task.spawn(function()
+	while true do
+		task.wait(5)
+		local w = workspace:FindFirstChild("PlatineWorld")
+		local scr = w and w:FindFirstChild("ServerBoard")
+		local lbl = scr and scr:FindFirstChild("Body", true)
+		if lbl then
+			local lines = {}
+			for i, r in serverRows(nil) do
+				if i > 6 then
+					break
+				end
+				table.insert(lines, string.format("%d. %s  +%s", i, r.artist, D.fmt(r.gain)))
+			end
+			lbl.Text = #lines > 0 and table.concat(lines, "\n") or "Personne en piste…\nCrée ton artiste !"
+		end
+	end
+end)
 
 Remote.OnServerInvoke = function(player, action, p)
 	local ses = sessions[player]
@@ -2000,6 +2376,128 @@ if decal then
 end
 spawnPad.Parent = world
 
+-- Quartier général : chaque zone ouvre une partie de l'appli (voir PlatineUI, ProximityPromptService)
+local PINK = Color3.fromRGB(255, 61, 139)
+local VIOLET = Color3.fromRGB(139, 92, 246)
+local FONT = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
+
+local function screen(name, size, cf, title, body, color)
+	local p = part({ Name = name, Size = size, CFrame = cf, Color = Color3.fromRGB(8, 10, 14), Material = Enum.Material.SmoothPlastic })
+	part({ Name = name .. "Frame", Size = size + Vector3.new(0.8, 0.8, -0.4), CFrame = cf * CFrame.new(0, 0, 0.3), Color = color, Material = Enum.Material.Neon })
+	local g = Instance.new("SurfaceGui")
+	g.Face = Enum.NormalId.Front
+	g.PixelsPerStud = 30
+	g.LightInfluence = 0
+	g.Parent = p
+	local t = Instance.new("TextLabel")
+	t.Name = "Title"
+	t.Size = UDim2.fromScale(1, 0.24)
+	t.BackgroundTransparency = 1
+	t.Text = title
+	t.TextColor3 = color
+	t.TextScaled = true
+	t.FontFace = FONT
+	t.Parent = g
+	local b = Instance.new("TextLabel")
+	b.Name = "Body"
+	b.Position = UDim2.fromScale(0.05, 0.28)
+	b.Size = UDim2.fromScale(0.9, 0.68)
+	b.BackgroundTransparency = 1
+	b.Text = body
+	b.TextColor3 = Color3.fromRGB(240, 240, 245)
+	b.TextScaled = true
+	b.TextYAlignment = Enum.TextYAlignment.Top
+	b.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Bold)
+	b.Parent = g
+	return p
+end
+
+local function zone(name, pos, zoneKey, action, label, icon, color)
+	local pad = part({ Name = name, Size = Vector3.new(10, 0.3, 10), Position = pos, Color = color, Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false })
+	local anchor = part({ Name = name .. "Anchor", Size = Vector3.new(1, 1, 1), Position = pos + Vector3.new(0, 3, 0), Transparency = 1, CanCollide = false })
+	local pr = Instance.new("ProximityPrompt")
+	pr.Name = "PlatineZone"
+	pr.ActionText = action
+	pr.ObjectText = label
+	pr.KeyboardKeyCode = Enum.KeyCode.E
+	pr.HoldDuration = 0
+	pr.MaxActivationDistance = 12
+	pr.RequiresLineOfSight = false
+	pr:SetAttribute("Zone", zoneKey)
+	pr.Parent = anchor
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(260, 64)
+	bb.StudsOffset = Vector3.new(0, 6, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 90
+	bb.Parent = anchor
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+	t.BackgroundTransparency = 0.25
+	t.Text = icon .. "  " .. label
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextScaled = true
+	t.FontFace = FONT
+	t.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = t
+	local st = Instance.new("UIStroke")
+	st.Color = color
+	st.Thickness = 2
+	st.Parent = t
+	local pd = Instance.new("UIPadding")
+	pd.PaddingLeft = UDim.new(0, 14)
+	pd.PaddingRight = UDim.new(0, 14)
+	pd.PaddingTop = UDim.new(0, 8)
+	pd.PaddingBottom = UDim.new(0, 8)
+	pd.Parent = t
+	return pad
+end
+
+-- Cabine vocale vitrée (gauche)
+local bx, bz = -48, -14
+part({ Name = "BoothFloor", Size = Vector3.new(16, 1, 14), Position = Vector3.new(bx, 0.5, bz), Color = Color3.fromRGB(20, 20, 26) })
+part({ Name = "BoothBack", Size = Vector3.new(16, 14, 1), Position = Vector3.new(bx, 8, bz - 7), Color = Color3.fromRGB(16, 52, 50), Material = Enum.Material.Fabric })
+for _, dx in { -8, 8 } do
+	part({ Name = "BoothGlass", Size = Vector3.new(0.4, 14, 14), Position = Vector3.new(bx + dx, 8, bz), Color = Color3.fromRGB(180, 220, 255), Material = Enum.Material.Glass, Transparency = 0.6 })
+end
+part({ Name = "MicStand", Size = Vector3.new(0.3, 5, 0.3), Position = Vector3.new(bx, 3.5, bz - 2), Color = Color3.fromRGB(30, 30, 30) })
+part({ Name = "Mic", Shape = Enum.PartType.Ball, Size = Vector3.new(1, 1, 1), Position = Vector3.new(bx, 6.3, bz - 2), Color = Color3.fromRGB(200, 200, 210), Material = Enum.Material.Metal })
+part({ Name = "OnAir", Size = Vector3.new(6, 1.6, 0.4), Position = Vector3.new(bx, 13.5, bz + 7.2), Color = Color3.fromRGB(255, 40, 60), Material = Enum.Material.Neon })
+zone("ZoneStudio", Vector3.new(bx, 1.1, bz + 10), "studio", "Enregistrer", "Cabine vocale", "🎙️", PINK)
+
+-- Bureau du manager (droite)
+local ox, oz = 48, -14
+part({ Name = "Desk", Size = Vector3.new(12, 3.4, 5), Position = Vector3.new(ox, 1.7, oz), Color = Color3.fromRGB(60, 40, 30), Material = Enum.Material.Wood })
+part({ Name = "Chair", Size = Vector3.new(3, 5, 3), Position = Vector3.new(ox, 2.5, oz - 4.5), Color = Color3.fromRGB(20, 20, 20) })
+part({ Name = "Laptop", Size = Vector3.new(3, 0.2, 2), Position = Vector3.new(ox - 2, 3.5, oz), Color = Color3.fromRGB(180, 180, 190), Material = Enum.Material.Metal })
+part({ Name = "Contracts", Size = Vector3.new(2, 0.4, 2.6), Position = Vector3.new(ox + 3, 3.6, oz + 0.5), Color = Color3.fromRGB(245, 240, 225) })
+zone("ZoneBiz", Vector3.new(ox, 1.1, oz + 9), "biz", "Négocier", "Bureau du manager", "💼", Color3.fromRGB(250, 204, 21))
+
+-- Mur des disques (mur gauche) et écran Bloxboard (mur droit)
+for i = 0, 5 do
+	local y, z = 12 + (i % 2) * 10, 10 + math.floor(i / 2) * 14 - 14
+	part({ Name = "RecordFrame", Size = Vector3.new(0.6, 8, 8), Position = Vector3.new(-78.7, y, z), Color = Color3.fromRGB(30, 22, 12), Material = Enum.Material.Wood })
+	part({ Name = "RecordDisc", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 6, 6), Position = Vector3.new(-78.2, y, z),
+		Color = i % 3 == 0 and Color3.fromRGB(185, 242, 255) or (i % 3 == 1 and Color3.fromRGB(229, 231, 235) or Color3.fromRGB(250, 204, 21)),
+		Material = Enum.Material.Foil })
+end
+zone("ZoneDisco", Vector3.new(-68, 1.1, 10), "disco", "Admirer", "Mur des disques", "💿", Color3.fromRGB(229, 231, 235))
+screen("ChartScreen", Vector3.new(36, 20, 1), CFrame.new(78.5, 16, 10) * CFrame.Angles(0, math.rad(90), 0),
+	"BLOXBOARD", "Top 100 · Top Albums · Top Artistes\nApproche-toi pour consulter les classements", Color3.fromRGB(255, 90, 60))
+zone("ZoneCharts", Vector3.new(68, 1.1, 10), "charts", "Consulter", "Écran Bloxboard", "📈", Color3.fromRGB(255, 90, 60))
+
+-- Scène : battles entre joueurs
+screen("StageScreen", Vector3.new(30, 10, 1), CFrame.new(-54, 28, -57.2) * CFrame.Angles(0, math.pi, 0), "SCÈNE · BATTLES",
+	"Défie un joueur du serveur\ndepuis l'onglet Joueurs ou ici", PINK)
+zone("ZoneStage", Vector3.new(0, 3.2, -36), "stage", "Défier", "Scène · Battles & feats", "⚔️", PINK)
+
+-- Écran « Top du serveur » près du point d'apparition
+screen("ServerBoard", Vector3.new(18, 12, 1), CFrame.new(-22, 8, 14) * CFrame.Angles(0, math.rad(-42), 0), "TOP DU SERVEUR", "Chargement…", VIOLET)
+zone("ZoneBoard", Vector3.new(-17, 0.6, 6), "board", "Voir", "Top du serveur", "🏆", VIOLET)
+
 world.Parent = workspace
 local base = workspace:FindFirstChild("Baseplate")
 if base then
@@ -2023,6 +2521,8 @@ local player = Players.LocalPlayer
 local Folder = ReplicatedStorage:WaitForChild("Platine")
 local D = require(Folder:WaitForChild("Data"))
 local Remote = Folder:WaitForChild("Remote")
+local Push = Folder:WaitForChild("Push")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local T = require(script:WaitForChild("Theme"))
 local K = require(script:WaitForChild("Kit"))
 K.D = D
@@ -2037,7 +2537,7 @@ local A = {
 	D = D, K = K, T = T, player = player,
 	state = nil, hasGame = nil, save = nil,
 	view = "Home", app = nil,
-	studioTab = "ready", bizTab = "label", discTab = "singles",
+	studioTab = "ready", bizTab = "label", discTab = "singles", boardTab = "world", qg = false,
 	chTab = "hot", chSub = nil, chart = nil, board = nil, streamTop = nil,
 	pending = false, cerOpen = false, holdCer = false,
 	draft = { t = "", g = nil, th = "Ambition", st = 1, pr = 1, ft = nil, ex = false },
@@ -2101,6 +2601,14 @@ local function headerChip()
 	K.pad(f, 0, 12)
 	return f
 end
+-- Bouton « QG » : réduit l'appli pour se balader dans le quartier général 3D
+local qgBtn = new("TextButton", {
+	Parent = chipsRow, Size = UDim2.new(0, 40, 0, 34), BackgroundColor3 = C.white, BackgroundTransparency = 0.9,
+	Text = "🚶", TextSize = 18, FontFace = T.font("heavy"), ZIndex = 5, AutoButtonColor = false,
+})
+K.round(qgBtn)
+K.stroke(qgBtn, C.white, 1, 0.85)
+K.press(qgBtn)
 local dateChip = headerChip()
 local moneyChip = headerChip()
 moneyChip.TextColor3 = C.mint
@@ -2178,6 +2686,9 @@ function A.toast(msg)
 	toastId += 1
 	local id = toastId
 	toastF.Text = msg
+	if A.qg and A.hudToast then
+		A.hudToast(msg)
+	end
 	T.tween(toastF, 0.45, { Position = UDim2.new(0.5, 0, 0, 14) }, Enum.EasingStyle.Back)
 	task.delay(3, function()
 		if toastId == id then
@@ -2358,6 +2869,12 @@ function A.go(v)
 	A.render(false)
 end
 
+function A.wizard()
+	if A.state then
+		Studio.wizard(A)
+	end
+end
+
 function A.openApp(name)
 	A.app = name
 	A.render(false)
@@ -2488,6 +3005,118 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
+---------------------------------------------------------------- quartier général 3D
+-- Mode QG : l'appli se replie, le joueur se balade ; les zones lumineuses (touche E) rouvrent la bonne page.
+local hud = new("Frame", {
+	Parent = gui, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.new(0, 0, 0, 56),
+	AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.bg2, BackgroundTransparency = 0.12, Visible = false, ZIndex = 50,
+})
+K.round(hud)
+K.grad(K.stroke(hud, C.white, 1.5, 0.2), T.SIGNATURE, 0)
+K.pad(hud, 8, 10, 8, 18)
+K.hlist(hud, 12)
+local hudInfo = K.text(hud, "", { size = 15, w = "heavy", rich = true, sz = UDim2.new(0, 0, 1, 0), auto = Enum.AutomaticSize.X, wrap = false })
+hudInfo.ZIndex = 50
+local hudBtn = K.button(hud, "Ouvrir Platine", { style = "primary", sz = UDim2.new(0, 190, 0, 40), size = 15, icon = "📱" }, function()
+	A.setQG(false)
+end)
+hudBtn.ZIndex = 50
+local hudTip = K.text(gui, "Approche-toi d'une zone lumineuse et appuie sur E", {
+	size = 14, w = "bold", color = C.white, ax = K.CENTER, sz = UDim2.new(0, 420, 0, 0),
+})
+hudTip.AnchorPoint, hudTip.Position, hudTip.Visible, hudTip.ZIndex = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 76), false, 50
+hudTip.TextStrokeTransparency = 0.5
+function A.hudToast(msg)
+	hudTip.Text = msg
+	task.delay(4, function()
+		if hudTip.Text == msg then
+			hudTip.Text = "Approche-toi d'une zone lumineuse et appuie sur E"
+		end
+	end)
+end
+
+function A.setQG(on)
+	A.qg = on
+	root.Visible = not on
+	bg.Visible = not on
+	for _, b in blobs do
+		b.f.Visible = not on
+	end
+	blur.Enabled = not on
+	hud.Visible = on
+	hudTip.Visible = on
+	if on and A.state then
+		hudInfo.Text = K.esc(A.state.artist) .. "  " .. K.span("An " .. D.year(A.state.week) .. " · S" .. D.woy(A.state.week) .. " · " .. D.eur(A.state.money), T.HEX.mute, 13)
+	elseif on then
+		hudInfo.Text = "PLATINE"
+	end
+end
+qgBtn.Activated:Connect(function()
+	A.setQG(true)
+end)
+
+local ZONES = {
+	studio = function()
+		A.go("Studio")
+		A.wizard()
+	end,
+	biz = function()
+		A.go("Biz")
+	end,
+	disco = function()
+		A.view = "Phone"
+		A.openApp("disco")
+	end,
+	charts = function()
+		A.view, A.chTab = "Phone", "hot"
+		A.openApp("bloxboard")
+	end,
+	stage = function()
+		A.boardTab = "server"
+		A.go("Board")
+	end,
+	board = function()
+		A.boardTab = "server"
+		A.go("Board")
+	end,
+}
+ProximityPromptService.PromptTriggered:Connect(function(prompt, who)
+	if who ~= player or prompt.Name ~= "PlatineZone" then
+		return
+	end
+	local f = ZONES[prompt:GetAttribute("Zone")]
+	A.setQG(false)
+	if f and A.hasGame and A.state then
+		f()
+	end
+end)
+
+---------------------------------------------------------------- notifications multijoueur
+Push.OnClientEvent:Connect(function(m)
+	if type(m) ~= "table" then
+		return
+	end
+	if m.k == "invite" then
+		if A.qg then
+			A.setQG(false)
+		end
+		Overlays.invite(A, m)
+	elseif m.k == "battle" then
+		if A.qg then
+			A.setQG(false)
+		end
+		if type(m.r) == "table" then
+			Overlays.battle(A, m.r)
+		end
+		A.call("init")
+	elseif m.k == "refresh" then
+		A.toast(m.t)
+		A.call("init")
+	elseif type(m.t) == "string" then
+		A.toast(m.t)
+	end
+end)
+
 ---------------------------------------------------------------- démarrage
 A.render(false)
 Overlays.splash(A)
@@ -2573,7 +3202,7 @@ local function home(A)
 		end
 	end
 	K.text(w, headline, { size = 18, w = "heavy" })
-	K.text(w, S.top and S.top.pos <= 100 and ("Ton meilleur titre : n°" .. S.top.pos .. " au Hot 100") or "Aucun de tes titres au Hot 100 pour l'instant", { size = 13, w = "bold", color = C.mute })
+	K.text(w, S.top and S.top.pos <= 100 and ("Ton meilleur titre : n°" .. S.top.pos .. " au Top 100") or "Aucun de tes titres au Top 100 pour l'instant", { size = 13, w = "bold", color = C.mute })
 	K.press(w)
 	w.Activated:Connect(function()
 		A.chTab = "hot"
@@ -2611,7 +3240,7 @@ end
 
 ---------------------------------------------------------------- Bloxboard (magazine clair)
 local CHARTS = {
-	{ "news", "Actus" }, { "hot", "Hot 100" }, { "alb", "Bloxboard 200" }, { "art", "Artist 100" },
+	{ "news", "Actus" }, { "hot", "Top 100" }, { "alb", "Top Albums" }, { "art", "Top Artistes" },
 	{ "reg", "Global" }, { "str", "Streaming" }, { "sal", "Ventes" }, { "rad", "Radio" }, { "ye", "Fin d'année" },
 }
 local MOVE_COL = { up = hex("16A34A"), down = hex("DC2626"), new = hex("FF5A3C"), gold = hex("CA8A04"), mute = hex("9CA3AF") }
@@ -3852,7 +4481,7 @@ function O.recap(A, onClose)
 
 	if #L.moves > 0 then
 		local box = K.glass(p, { gap = 8, pad = 14 })
-		K.label(box, "📈 Tes titres au Hot 100")
+		K.label(box, "📈 Tes titres au Top 100")
 		for _, m in L.moves do
 			local mv, col
 			if not m.prev then
@@ -3979,6 +4608,96 @@ function O.ceremony(A)
 	end)
 end
 
+---------------------------------------------------------------- multijoueur
+-- Invitation reçue d'un autre joueur du serveur (featuring ou battle)
+function O.invite(A, m)
+	local D = A.D
+	local battle = m.kind == "battle"
+	local p, close = A.modal({ center = true, seq = battle and ColorSequence.new(C.coral, C.red) or T.MINTSEQ })
+	K.avatar(p, m.from, 84)
+	K.label(p, battle and "⚔️ Défi de battle" or "🤝 Invitation de featuring", battle and C.red or C.mint).TextXAlignment = K.CENTER
+	K.text(p, K.esc(m.artist), { size = 26, w = "heavy", ax = K.CENTER })
+	K.small(p, (m.genre or "") .. " · " .. D.fmt(m.fans or 0) .. " fans").TextXAlignment = K.CENTER
+	K.text(p, battle and "te défie sur la scène ! Coût : 20 d'énergie. Le gagnant repart avec des fans et de la hype."
+		or "veut faire un son avec toi. Vous pourrez chacun inviter l'autre sur un titre, gratuitement.", { size = 15, color = C.mute, ax = K.CENTER })
+	local r = K.box(p, UDim2.new(1, 0, 0, 50))
+	K.hlist(r, 10, nil, Enum.HorizontalAlignment.Center)
+	local answered = false
+	local function answer(ok)
+		if answered then
+			return
+		end
+		answered = true
+		close()
+		A.call("answer", { from = m.from, ok = ok }, function(res)
+			if res.battle then
+				O.battle(A, res.battle)
+			end
+		end)
+	end
+	K.button(r, "Refuser", { sz = UDim2.new(0.5, -5, 1, 0) }, function()
+		answer(false)
+	end)
+	K.button(r, battle and "Accepter ⚔️" or "Accepter 🤝", { style = battle and "danger" or "mint", sz = UDim2.new(0.5, -5, 1, 0), size = 16 }, function()
+		answer(true)
+	end)
+	task.delay(85, function()
+		if not answered then
+			answered = true
+			close()
+		end
+	end)
+end
+
+-- Résultat d'une battle : jauges de puissance qui se remplissent, puis le vainqueur
+function O.battle(A, r)
+	local D = A.D
+	local me = A.player.UserId
+	local col, close = A.screen({ z = 270, transp = 0.03 })
+	local mid = K.box(col, UDim2.new(1, -40, 0, 0))
+	mid.AnchorPoint, mid.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	K.vlist(mid, 16, Enum.HorizontalAlignment.Center)
+	K.gradText(mid, "⚔️ BATTLE", 44, ColorSequence.new(C.coral, C.red), { ax = K.CENTER })
+	K.text(mid, "Sur la scène du QG", { size = 15, w = "bold", color = C.mute, ax = K.CENTER })
+	local duel = K.box(mid, UDim2.new(1, 0, 0, 250))
+	local mx = math.max(1, r.a.power, r.b.power)
+	local crowns = {}
+	for i, side in { r.a, r.b } do
+		local c = K.glass(duel, { sz = UDim2.new(0.5, -8, 1, 0), gap = 8, pad = 14, radius = 24 })
+		c.Position = UDim2.new(i == 1 and 0 or 0.5, i == 1 and 0 or 8, 0, 0)
+		c:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+		local crown = K.text(c, "👑", { size = 30, ax = K.CENTER })
+		crown.TextTransparency = 1
+		crowns[side.id] = crown
+		K.avatar(c, side.id, 64, side.id == me)
+		K.text(c, K.esc(side.artist) .. (side.id == me and "\n" .. K.span("(toi)", T.HEX.mute, 12) or ""), { rich = true, size = 16, w = "heavy", ax = K.CENTER })
+		local _, fill = K.progress(c, 0, { h = 12, instant = true, seq = i == 1 and T.SIGNATURE or ColorSequence.new(C.coral, C.red) })
+		local v = K.text(c, "0", { size = 24, w = "heavy", ax = K.CENTER })
+		task.delay(0.4, function()
+			T.tween(fill, 1.4, { Size = UDim2.new(side.power / mx, 0, 1, 0) })
+		end)
+		countUp(v, side.power, function(x)
+			return tostring(math.round(x))
+		end, 1.8)
+	end
+	local res = K.text(mid, "", { size = 22, w = "heavy", ax = K.CENTER })
+	local btn = K.button(mid, "Continuer", { style = "primary", sz = UDim2.new(0, 240, 0, 54) }, function()
+		close()
+	end)
+	btn.Visible = false
+	task.delay(2.2, function()
+		local crown = crowns[r.win]
+		if crown then
+			T.tween(crown, 0.4, { TextTransparency = 0 })
+		end
+		local mine = (r.a.id == me) and r.a or r.b
+		local won = r.win == me
+		res.Text = (won and "🏆 Victoire ! " or "Défaite… ") .. "+" .. D.fmt(mine.gain or 0) .. " fans"
+		res.TextColor3 = won and C.gold or C.mute
+		btn.Visible = true
+	end)
+end
+
 return O
 ]]></ProtectedString></Properties></Item>
 <Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">Pages</string><ProtectedString name="Source"><![CDATA[-- Platine : écrans Création, Carrière, Business et Joueurs.
@@ -4049,6 +4768,72 @@ function P.Make(A)
 end
 
 ---------------------------------------------------------------- Carrière
+-- Carte « Rivalité » : toi contre ton rival au Top Artistes, diss en attente, dernier clash
+local function rivalCard(A, page)
+	local D, S = A.D, A.state
+	local R = S.rival
+	if not R then
+		if (S.rivals or 0) > 0 then
+			local c = K.glass(page, { gap = 4, pad = 14 })
+			K.text(c, "🥊 " .. S.rivals .. " rivalité" .. (S.rivals > 1 and "s" or "") .. " gagnée" .. (S.rivals > 1 and "s" or ""), { size = 16, w = "heavy" })
+			K.small(c, "Un nouveau rival va bientôt se manifester…")
+		end
+		return
+	end
+	local card = K.glass(page, { gap = 12, pad = 16 })
+	local st = card:FindFirstChildOfClass("UIStroke")
+	st.Thickness, st.Transparency = 1.5, 0.2
+	st:FindFirstChildOfClass("UIGradient"):Destroy()
+	K.grad(st, ColorSequence.new(C.coral, C.red), 0)
+	K.header(card, "🥊 Rivalité")
+	local duel = K.box(card, UDim2.new(1, 0, 0, 96))
+	local function side(x, anchor, avatarFn, name, pos)
+		local col = K.box(duel, UDim2.new(0.4, 0, 1, 0), { AnchorPoint = Vector2.new(anchor, 0), Position = UDim2.fromScale(x, 0) })
+		K.vlist(col, 4, Enum.HorizontalAlignment.Center)
+		avatarFn(col)
+		K.text(col, name, { size = 15, w = "heavy", ax = K.CENTER, wrap = false })
+		K.text(col, pos and ("#" .. pos .. " Top Artistes") or "Hors classement", { size = 12, w = "bold", color = C.mute, ax = K.CENTER, wrap = false })
+	end
+	side(0, 0, function(col)
+		K.avatar(col, A.player.UserId, 52)
+	end, S.artist, R.mypos)
+	side(1, 1, function(col)
+		local i = K.initial(col, R.n, 52)
+		K.stroke(i, C.red, 2, 0)
+	end, R.n, R.pos)
+	local vs = K.gradText(duel, "VS", 30, ColorSequence.new(C.coral, C.red), { ax = K.CENTER, sz = UDim2.new(0.2, 0, 0, 52), auto = K.NONE })
+	vs.Position = UDim2.fromScale(0.4, 0)
+	-- score
+	local tot = math.max(1, R.me + R.them)
+	local sc = K.box(card, UDim2.new(1, 0, 0, 18))
+	K.text(sc, tostring(R.me), { size = 15, w = "heavy", color = C.mint, sz = UDim2.new(0, 40, 1, 0), auto = K.NONE })
+	local bar = K.progress(sc, R.me / tot, { sz = UDim2.new(1, -90, 0, 8), seq = T.MINTSEQ, track = C.red, trackT = 0.4 })
+	bar.Position = UDim2.new(0, 45, 0.5, -4)
+	local th = K.text(sc, tostring(R.them), { size = 15, w = "heavy", color = C.red, ax = K.RIGHT, sz = UDim2.new(0, 40, 1, 0), auto = K.NONE })
+	th.AnchorPoint, th.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
+	local streak = R.streak or 0
+	K.small(card, streak > 0 and string.format("Tu es devant depuis %d semaine%s. Encore %d pour remporter la rivalité.", streak, streak > 1 and "s" or "", math.max(0, 8 - streak))
+		or streak < 0 and string.format("%s te devance depuis %d semaine%s. Sors du lourd !", R.n, -streak, streak < -1 and "s" or "")
+		or "Chaque semaine, celui qui est devant au Top Artistes marque un point.")
+	if R.beef then
+		local b = K.glass(card, { gap = 8, pad = 12, tint = C.red, transp = 0.82, radius = 16 })
+		K.text(b, string.format("🔥 %s t'a clashé avec « %s » !", R.n, R.beef.t), { size = 15, w = "heavy" })
+		K.small(b, string.format("Réponds avec un diss track avant %d semaine%s, sinon ta hype va chuter.", R.beef.left, R.beef.left > 1 and "s" or ""), C.ink)
+		K.button(b, "Répondre avec un diss track", { style = "danger", icon = "🥊", sz = UDim2.new(1, 0, 0, 44) }, function()
+			A.draft.diss = true
+			A.wizard()
+		end)
+	elseif R.last then
+		K.small(card, (R.last.win and "✅ Dernier clash gagné avec « " or (R.last.why == "silence" and "❌ Tu n'as pas répondu à « " or "❌ Dernier clash perdu avec « ")) .. R.last.t .. " »")
+	end
+	if not R.beef then
+		K.button(card, "Lancer un diss track", { style = "glass", icon = "🥊", sz = UDim2.new(1, 0, 0, 44) }, function()
+			A.draft.diss = true
+			A.wizard()
+		end)
+	end
+end
+
 function P.Home(A)
 	local D, S, page = A.D, A.state, A.page
 	local L = S.last
@@ -4072,7 +4857,7 @@ function P.Home(A)
 	rank:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
 	rank:FindFirstChildOfClass("UIListLayout").VerticalAlignment = Enum.VerticalAlignment.Center
 	K.gradText(rank, S.artRank and S.artRank <= 100 and ("#" .. S.artRank) or "—", 24, T.SIGNATURE, { ax = K.CENTER })
-	K.text(rank, "ARTIST 100", { size = 9, w = "heavy", color = C.mute, ax = K.CENTER })
+	K.text(rank, "TOP ARTISTES", { size = 9, w = "heavy", color = C.mute, ax = K.CENTER })
 
 	local en = K.box(prof, UDim2.new(1, 0, 0, 18))
 	K.text(en, "⚡ Énergie", { size = 13, w = "bold", color = C.mute, sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
@@ -4087,6 +4872,8 @@ function P.Home(A)
 	K.stat(g, "Fans", D.fmt(S.fans), { icon = "👥", sub = L and (fmtDelta(L.fans, false, D) .. " cette sem.") or " " })
 	K.stat(g, "Auditeurs mensuels", D.fmt(S.ml), { icon = "🎧", sub = "sur Wavely" })
 	K.stat(g, "Hype", math.round(S.hype) .. " / 100", { icon = "🔥", seq = T.SIGNATURE, sub = S.hype > 60 and "Tout le monde en parle" or (S.hype > 25 and "Ça bouge" or "Calme plat") })
+
+	rivalCard(A, page)
 
 	-- Actions rapides
 	K.header(page, "Cette semaine")
@@ -4145,7 +4932,7 @@ function P.Home(A)
 		local b = K.box(col, UDim2.new(1, 0, 0, 22))
 		K.hlist(b, 6)
 		if latest.lp then
-			K.badge(b, "#" .. latest.lp .. " HOT 100", C.coral, { solid = true, h = 22 })
+			K.badge(b, "#" .. latest.lp .. " TOP 100", C.coral, { solid = true, h = 22 })
 		else
 			K.badge(b, "HORS CLASSEMENT", C.mute, { h = 22 })
 		end
@@ -4391,9 +5178,9 @@ function P.Biz(A)
 		local rec = K.glass(page, { gap = 8 })
 		K.header(rec, "Records")
 		for _, x in {
-			{ "Meilleure place Hot 100", S.best and ("n°" .. S.best) or "—" },
-			{ "Meilleure place Bloxboard 200", S.bestA and ("n°" .. S.bestA) or "—" },
-			{ "Meilleure place Artist 100", S.bestArt and ("n°" .. S.bestArt) or "—" },
+			{ "Meilleure place Top 100", S.best and ("n°" .. S.best) or "—" },
+			{ "Meilleure place Top Albums", S.bestA and ("n°" .. S.bestA) or "—" },
+			{ "Meilleure place Top Artistes", S.bestArt and ("n°" .. S.bestArt) or "—" },
 		} do
 			local r2 = K.box(rec, UDim2.new(1, 0, 0, 24))
 			K.text(r2, x[1], { size = 15, color = C.mute, sz = UDim2.new(0.7, 0, 1, 0), auto = K.NONE })
@@ -4406,11 +5193,57 @@ end
 ---------------------------------------------------------------- Joueurs
 local MEDAL = { T.GOLDSEQ, ColorSequence.new(Color3.fromHex("F1F5F9"), Color3.fromHex("94A3B8")), ColorSequence.new(Color3.fromHex("FDBA74"), Color3.fromHex("B45309")) }
 
+local function serverBoard(A, page)
+	local D, B = A.D, A.board
+	local S = A.state
+	local info = K.glass(page, { gap = 6, pad = 14 })
+	K.text(info, "🎮 Les artistes de ce serveur", { size = 17, w = "heavy" })
+	K.small(info, "Classés par fans gagnés depuis leur arrivée. 🤝 Feat : vous pourrez chacun inviter l'autre sur un son, gratuitement. ⚔️ Battle : 20 d'énergie, le plus fort sur scène gagne des fans.")
+	if S and S.battles then
+		K.small(info, string.format("Tes battles : %d victoire%s, %d défaite%s", S.battles.w, S.battles.w > 1 and "s" or "", S.battles.l, S.battles.l > 1 and "s" or ""), C.pink)
+	end
+	local rows = B.server or {}
+	if #rows <= 1 then
+		K.small(page, "Tu es seul sur le serveur pour l'instant. Invite des amis à rejoindre la partie !")
+	end
+	for i, r in rows do
+		local c = K.glass(page, { gap = 10, pad = 12, transp = r.me and 0.88 or 0.94 })
+		K.row(c, {
+			left = function(row)
+				K.text(row, tostring(i), { size = 18, w = "heavy", sz = UDim2.new(0, 22, 0, 44), auto = K.NONE, ax = K.CENTER, color = C.mute })
+				K.avatar(row, r.id, 44, r.me)
+			end,
+			lw = 22 + 12 + 44, rw = 96,
+			text = "<b>" .. K.esc(r.artist) .. "</b>" .. (r.me and K.span("  (toi)", T.HEX.mute, 13) or "") .. "\n" .. K.span(K.esc(r.genre) .. " · " .. D.fmt(r.fans) .. " fans", T.HEX.mute, 13),
+			right = function(row)
+				K.text(row, "+" .. D.fmt(r.gain), { size = 16, w = "heavy", ax = K.RIGHT, color = C.mint, sz = UDim2.new(0, 96, 0, 0) })
+			end,
+		})
+		if not r.me and S then
+			local bt = K.box(c, UDim2.new(1, 0, 0, 40))
+			K.hlist(bt, 8)
+			K.button(bt, "Feat", { icon = "🤝", sz = UDim2.new(0.5, -4, 1, 0), size = 14 }, function()
+				A.call("invite", { to = r.id, k = "feat" })
+			end)
+			K.button(bt, "Battle", { icon = "⚔️", style = "danger", sz = UDim2.new(0.5, -4, 1, 0), size = 14, disabled = S.energy < 20, why = "Il faut 20 d'énergie pour une battle." }, function()
+				A.call("invite", { to = r.id, k = "battle" })
+			end)
+		end
+	end
+end
+
 function P.Board(A)
 	local D, page = A.D, A.page
-	K.title(page, "Classement des joueurs", 28)
+	K.title(page, "Joueurs", 28)
+	K.segmented(page, { { "world", "🌍 Monde" }, { "server", "🎮 Ce serveur" } }, A.boardTab, function(k)
+		A.boardTab = k
+		A.call("board")
+	end)
 	local B = A.board
-	if not B then
+	if B and A.boardTab == "server" then
+		serverBoard(A, page)
+		B = nil
+	elseif not B then
 		K.small(page, "Chargement du classement…")
 	else
 		K.small(page, B.note)
@@ -4448,7 +5281,7 @@ function P.Board(A)
 						K.avatar(row, r.id, 40, false)
 					end,
 					lw = 26 + 12 + 40, rw = 90,
-					text = "<b>" .. K.esc(r.artist) .. "</b>\n" .. K.span(K.esc(r.genre) .. " · sem. " .. (r.week or 1) .. " · Hot 100 " .. ((r.peak or 0) > 0 and ("n°" .. r.peak) or "—"), T.HEX.mute, 13),
+					text = "<b>" .. K.esc(r.artist) .. "</b>\n" .. K.span(K.esc(r.genre) .. " · sem. " .. (r.week or 1) .. " · Top 100 " .. ((r.peak or 0) > 0 and ("n°" .. r.peak) or "—"), T.HEX.mute, 13),
 					right = function(row)
 						K.text(row, D.fmt(r.fans), { size = 16, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 90, 0, 0) })
 					end,
@@ -4506,7 +5339,7 @@ local function pot(A)
 end
 local function cost(A)
 	local f = A.draft.ft and featById(A, A.draft.ft)
-	return A.D.cost(A.draft, f and f.p)
+	return A.D.cost(A.draft, (f and not f.pl) and f.p or nil)
 end
 
 ---------------------------------------------------------------- cabine vocale
@@ -4557,11 +5390,12 @@ function St.booth(A)
 			conn:Disconnect()
 		end
 		local before = #A.state.songs
-		A.call("record", { t = title, g = d.g, th = d.th, st = d.st, pr = d.pr, ft = d.ft, ex = d.ex, accs = G.accs }, function(res)
+		A.call("record", { t = title, g = d.g, th = d.th, st = d.st, pr = d.pr, ft = d.ft, ex = d.ex, diss = (d.diss and A.state.rival) and true or nil, accs = G.accs }, function(res)
 			close()
 			if res.ok and A.state and #A.state.songs > before then
 				local s = A.state.songs[#A.state.songs]
 				d.t = A.randomTitle()
+				d.diss = false
 				d.ft = nil
 				St.result(A, s)
 			end
@@ -4666,6 +5500,9 @@ end
 ---------------------------------------------------------------- assistant de session
 function St.wizard(A)
 	local D, d = A.D, A.draft
+	if d.ft and not featById(A, d.ft) then
+		d.ft = nil -- featuring consommé ou plus disponible
+	end
 	local step = 1
 	local col, close = A.screen({ z = 130 })
 
@@ -4769,6 +5606,20 @@ function St.wizard(A)
 			draw()
 		end)
 		K.small(body, d.ex and "Explicite : +6 % de streams, mais la radio le diffuse deux fois moins." or "Clean : diffusion radio normale.")
+		local R = A.state.rival
+		if R then
+			K.label(body, "Clash")
+			K.segmented(body, { { false, "Son normal" }, { true, "🥊 Diss track" } }, d.diss == true, function(v)
+				d.diss = v
+				draw()
+			end)
+			if d.diss then
+				K.small(body, string.format("Ce son vise %s. À sa sortie en single, le public tranche : gagne et tu prends des fans, perds et ta hype chute.%s",
+					R.n, R.beef and " Tu réponds à son diss : bonus de riposte !" or ""), C.pink)
+			end
+		else
+			d.diss = false
+		end
 	end
 
 	local function stepProd()
@@ -4804,8 +5655,8 @@ function St.wizard(A)
 		end)
 		for _, f in A.state.feats do
 			K.option(body, {
-				icon = "⭐", title = f.n, sub = f.g .. " · popularité " .. math.round(f.p) .. " · " .. D.RN[f.r],
-				right = D.eur(f.c), selected = d.ft == f.id,
+				icon = f.pl and "🤝" or "⭐", title = f.n, sub = (f.pl and "Joueur du serveur · " or "") .. f.g .. " · popularité " .. math.round(f.p) .. " · " .. D.RN[f.r],
+				right = f.c > 0 and D.eur(f.c) or "Offert", selected = d.ft == f.id,
 			}, function()
 				d.ft = f.id
 				draw()
@@ -4832,6 +5683,7 @@ function St.wizard(A)
 			{ "Studio", D.STUDIOS[d.st].n },
 			{ "Production", D.PRODS[d.pr].n },
 			{ "Featuring", f and f.n or "Personne" },
+			{ "Clash", (d.diss and A.state.rival) and ("🥊 contre " .. A.state.rival.n) or "—" },
 		} do
 			local r = K.box(list, UDim2.new(1, 0, 0, 22))
 			K.text(r, x[1], { size = 14, color = C.mute, sz = UDim2.new(0.4, 0, 1, 0), auto = K.NONE })

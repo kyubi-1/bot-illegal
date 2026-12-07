@@ -183,7 +183,7 @@ function O.recap(A, onClose)
 
 	if #L.moves > 0 then
 		local box = K.glass(p, { gap = 8, pad = 14 })
-		K.label(box, "📈 Tes titres au Hot 100")
+		K.label(box, "📈 Tes titres au Top 100")
 		for _, m in L.moves do
 			local mv, col
 			if not m.prev then
@@ -307,6 +307,96 @@ function O.ceremony(A)
 		A.cerOpen = false
 		A.state.cer = nil
 		A.call("cerSeen")
+	end)
+end
+
+---------------------------------------------------------------- multijoueur
+-- Invitation reçue d'un autre joueur du serveur (featuring ou battle)
+function O.invite(A, m)
+	local D = A.D
+	local battle = m.kind == "battle"
+	local p, close = A.modal({ center = true, seq = battle and ColorSequence.new(C.coral, C.red) or T.MINTSEQ })
+	K.avatar(p, m.from, 84)
+	K.label(p, battle and "⚔️ Défi de battle" or "🤝 Invitation de featuring", battle and C.red or C.mint).TextXAlignment = K.CENTER
+	K.text(p, K.esc(m.artist), { size = 26, w = "heavy", ax = K.CENTER })
+	K.small(p, (m.genre or "") .. " · " .. D.fmt(m.fans or 0) .. " fans").TextXAlignment = K.CENTER
+	K.text(p, battle and "te défie sur la scène ! Coût : 20 d'énergie. Le gagnant repart avec des fans et de la hype."
+		or "veut faire un son avec toi. Vous pourrez chacun inviter l'autre sur un titre, gratuitement.", { size = 15, color = C.mute, ax = K.CENTER })
+	local r = K.box(p, UDim2.new(1, 0, 0, 50))
+	K.hlist(r, 10, nil, Enum.HorizontalAlignment.Center)
+	local answered = false
+	local function answer(ok)
+		if answered then
+			return
+		end
+		answered = true
+		close()
+		A.call("answer", { from = m.from, ok = ok }, function(res)
+			if res.battle then
+				O.battle(A, res.battle)
+			end
+		end)
+	end
+	K.button(r, "Refuser", { sz = UDim2.new(0.5, -5, 1, 0) }, function()
+		answer(false)
+	end)
+	K.button(r, battle and "Accepter ⚔️" or "Accepter 🤝", { style = battle and "danger" or "mint", sz = UDim2.new(0.5, -5, 1, 0), size = 16 }, function()
+		answer(true)
+	end)
+	task.delay(85, function()
+		if not answered then
+			answered = true
+			close()
+		end
+	end)
+end
+
+-- Résultat d'une battle : jauges de puissance qui se remplissent, puis le vainqueur
+function O.battle(A, r)
+	local D = A.D
+	local me = A.player.UserId
+	local col, close = A.screen({ z = 270, transp = 0.03 })
+	local mid = K.box(col, UDim2.new(1, -40, 0, 0))
+	mid.AnchorPoint, mid.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	K.vlist(mid, 16, Enum.HorizontalAlignment.Center)
+	K.gradText(mid, "⚔️ BATTLE", 44, ColorSequence.new(C.coral, C.red), { ax = K.CENTER })
+	K.text(mid, "Sur la scène du QG", { size = 15, w = "bold", color = C.mute, ax = K.CENTER })
+	local duel = K.box(mid, UDim2.new(1, 0, 0, 250))
+	local mx = math.max(1, r.a.power, r.b.power)
+	local crowns = {}
+	for i, side in { r.a, r.b } do
+		local c = K.glass(duel, { sz = UDim2.new(0.5, -8, 1, 0), gap = 8, pad = 14, radius = 24 })
+		c.Position = UDim2.new(i == 1 and 0 or 0.5, i == 1 and 0 or 8, 0, 0)
+		c:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+		local crown = K.text(c, "👑", { size = 30, ax = K.CENTER })
+		crown.TextTransparency = 1
+		crowns[side.id] = crown
+		K.avatar(c, side.id, 64, side.id == me)
+		K.text(c, K.esc(side.artist) .. (side.id == me and "\n" .. K.span("(toi)", T.HEX.mute, 12) or ""), { rich = true, size = 16, w = "heavy", ax = K.CENTER })
+		local _, fill = K.progress(c, 0, { h = 12, instant = true, seq = i == 1 and T.SIGNATURE or ColorSequence.new(C.coral, C.red) })
+		local v = K.text(c, "0", { size = 24, w = "heavy", ax = K.CENTER })
+		task.delay(0.4, function()
+			T.tween(fill, 1.4, { Size = UDim2.new(side.power / mx, 0, 1, 0) })
+		end)
+		countUp(v, side.power, function(x)
+			return tostring(math.round(x))
+		end, 1.8)
+	end
+	local res = K.text(mid, "", { size = 22, w = "heavy", ax = K.CENTER })
+	local btn = K.button(mid, "Continuer", { style = "primary", sz = UDim2.new(0, 240, 0, 54) }, function()
+		close()
+	end)
+	btn.Visible = false
+	task.delay(2.2, function()
+		local crown = crowns[r.win]
+		if crown then
+			T.tween(crown, 0.4, { TextTransparency = 0 })
+		end
+		local mine = (r.a.id == me) and r.a or r.b
+		local won = r.win == me
+		res.Text = (won and "🏆 Victoire ! " or "Défaite… ") .. "+" .. D.fmt(mine.gain or 0) .. " fans"
+		res.TextColor3 = won and C.gold or C.mute
+		btn.Visible = true
 	end)
 end
 

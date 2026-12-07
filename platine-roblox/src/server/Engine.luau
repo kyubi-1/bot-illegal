@@ -162,7 +162,7 @@ function Engine.new(name, genre, home)
 		hype = 10, energy = 100, skill = 20, songs = {}, albums = {}, arts = arts, ns = {}, na = {},
 		offers = {}, tours = {}, merch = {}, awards = {}, years = {}, ye = { y = 1, s = {}, a = {} },
 		hist = {}, log = { "Bienvenue ! Enregistre ton premier son au studio." }, ach = {},
-		meArt = {}, news = {}, feed = {}, ml = 0,
+		meArt = {}, news = {}, feed = {}, ml = 0, pfeats = {}, rivals = 0,
 	}
 	for _ = 1, 170 do
 		table.insert(S.ns, npcSong(S, math.floor(rnd(0, 22))))
@@ -179,10 +179,11 @@ function Engine.fix(S)
 	for _, k in { "songs", "albums", "arts", "ns", "na", "offers", "tours", "awards", "hist", "log" } do
 		S[k] = S[k] or {}
 	end
-	for _, k in { "merch", "years", "ach", "meArt", "news", "feed" } do
+	for _, k in { "merch", "years", "ach", "meArt", "news", "feed", "pfeats" } do
 		S[k] = S[k] or {}
 	end
 	S.ml = S.ml or 0
+	S.rivals = S.rivals or 0
 	S.ye = S.ye or { y = 1, s = {}, a = {} }
 	S.ye.s = S.ye.s or {}
 	S.ye.a = S.ye.a or {}
@@ -241,7 +242,7 @@ function Engine.charts(S, weekly)
 		r.pos = i
 	end
 
-	-- Artist 100 : points cumulés de tous les titres de chaque artiste
+	-- Top Artistes : points cumulés de tous les titres de chaque artiste
 	local artById = {}
 	for _, a in S.arts do
 		artById[a.id] = a
@@ -512,6 +513,8 @@ local function ceremony(S, y)
 	S.cer = { y = y, cats = cats, seen = false, won = won }
 end
 
+local rivalry, clash -- définis plus bas (section rivalité)
+
 function Engine.nextWeek(S)
 	local W, F0, m0, msgs, lab = S.week, fans(S), S.money, {}, S.label
 	local F = math.max(1, F0)
@@ -563,7 +566,7 @@ function Engine.nextWeek(S)
 		local deep = s.single and 1 or 0.35
 		local fm = ((s.fp or 0) > 0) and (1 + s.fp / 150) or 1
 		s.w = (s.q / 100) ^ 1.3 * (3 * F ^ 0.9 + 4000) * (0.6 + S.hype / 60) * decay * vir * deep * fm
-			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * (s.ex and 1.06 or 1) * rnd(0.88, 1.12)
+			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * (s.ex and 1.06 or 1) * ((s.diss and age < 4) and 1.3 or 1) * rnd(0.88, 1.12)
 		s.s = s.w / 500 * (1 + S.hype / 100)
 		s.ra = s.w * (lab and lab.radio or 0.15) * (s.ex and 0.5 or 1) * rnd(0.8, 1.2)
 		s.pts = s.w + s.s * 80 + s.ra * 0.3
@@ -693,23 +696,23 @@ function Engine.nextWeek(S)
 	local best = C.mine[1]
 	if best then
 		if best.pos <= 100 then
-			table.insert(msgs, 1, string.format("« %s » est n°%d au Bloxboard Hot 100.", best.t, best.pos))
+			table.insert(msgs, 1, string.format("« %s » est n°%d au Bloxboard Top 100.", best.t, best.pos))
 		else
-			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Bloxboard Hot 100.", best.t))
+			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Bloxboard Top 100.", best.t))
 		end
 	end
 	local bestA = C.mineA[1]
 	if bestA and bestA.pos <= 200 then
-		table.insert(msgs, string.format("« %s » est n°%d au Bloxboard 200.", bestA.t, bestA.pos))
+		table.insert(msgs, string.format("« %s » est n°%d au Top Albums.", bestA.t, bestA.pos))
 	end
 	local B, BA, FF = S.best or 1e9, S.bestA or 1e9, fans(S)
 	for _, c in {
-		{ "t100", B <= 100, "Première entrée au Bloxboard Hot 100 !" },
-		{ "t40", B <= 40, "Top 40 du Bloxboard Hot 100 !" },
+		{ "t100", B <= 100, "Première entrée au Bloxboard Top 100 !" },
+		{ "t40", B <= 40, "Top 40 du Bloxboard Top 100 !" },
 		{ "t10", B <= 10, "Top 10 ! Tout le monde parle de toi." },
-		{ "n1", B == 1, "NUMÉRO 1 AU BLOXBOARD HOT 100 !" },
-		{ "a1", BA == 1, "Ton album est n°1 du Bloxboard 200 !" },
-		{ "art1", (S.bestArt or 1e9) == 1, "Tu es l'artiste n°1 du Bloxboard Artist 100 !" },
+		{ "n1", B == 1, "NUMÉRO 1 AU BLOXBOARD TOP 100 !" },
+		{ "a1", BA == 1, "Ton album est n°1 du Top Albums !" },
+		{ "art1", (S.bestArt or 1e9) == 1, "Tu es l'artiste n°1 du Top Artistes !" },
 		{ "f10k", FF >= 1e4, "10 000 fans !" },
 		{ "f100k", FF >= 1e5, "100 000 fans !" },
 		{ "f1m", FF >= 1e6, "Un million de fans !" },
@@ -743,7 +746,7 @@ function Engine.nextWeek(S)
 		table.insert(msgs, "Certification ! " .. c)
 	end
 
-	-- mouvements de tes titres au Hot 100
+	-- mouvements de tes titres au Top 100
 	local moves = {}
 	for _, r in C.mine do
 		if r.pos <= 100 and #moves < 5 then
@@ -760,6 +763,7 @@ function Engine.nextWeek(S)
 		ml += S.hist[i]
 	end
 	S.ml = math.round(ml * 0.6)
+	rivalry(S, C, W, msgs)
 	Engine.weeklyMedia(S, C, W, certs)
 	S.log = (#msgs > 0) and msgs or { "Semaine calme." }
 	S.week += 1
@@ -842,9 +846,9 @@ function Engine.weeklyMedia(S, C, W, certs)
 	local n1 = C.hot[1]
 	if n1 then
 		if (n1.o.n1 or 0) > 1 then
-			add("n1", string.format("« %s » de %s reste n°1 du Hot 100 pour la %de semaine.", n1.t, n1.a, n1.o.n1))
+			add("n1", string.format("« %s » de %s reste n°1 du Top 100 pour la %de semaine.", n1.t, n1.a, n1.o.n1))
 		else
-			add("n1", string.format("« %s » de %s prend la tête du Hot 100.", n1.t, n1.a))
+			add("n1", string.format("« %s » de %s prend la tête du Top 100.", n1.t, n1.a))
 		end
 	end
 	local debut, gain, gainV = nil, nil, 0
@@ -864,15 +868,15 @@ function Engine.weeklyMedia(S, C, W, certs)
 	end
 	local a1 = C.alb[1]
 	if a1 then
-		add("alb", string.format("« %s » de %s en tête du Bloxboard 200 avec %s ventes.", a1.t, a1.a, D.fmt(a1.v)))
+		add("alb", string.format("« %s » de %s en tête du Top Albums avec %s ventes.", a1.t, a1.a, D.fmt(a1.v)))
 	end
 	local ar1 = C.art[1]
 	if ar1 then
-		add("art", string.format("%s est l'artiste n°1 du Bloxboard Artist 100.", ar1.t))
+		add("art", string.format("%s est l'artiste n°1 du Top Artistes.", ar1.t))
 	end
 	local mine = C.mine[1]
 	if mine and mine.pos <= 100 then
-		add("me", string.format("%s place « %s » au n°%d du Hot 100.", S.artist, mine.t, mine.pos))
+		add("me", string.format("%s place « %s » au n°%d du Top 100.", S.artist, mine.t, mine.pos))
 	end
 	for _, c in certs do
 		add("cert", S.artist .. " certifié — " .. c .. ".")
@@ -897,7 +901,7 @@ function Engine.weeklyMedia(S, C, W, certs)
 		end
 	end
 	if mine and mine.pos <= 10 then
-		post(S, "@bloxboard", "Bloxboard", string.format("%s est dans le top 10 du Hot 100 avec « %s » (n°%d) 📈", me, mine.t, mine.pos), 500 + F * 0.01, true, true)
+		post(S, "@bloxboard", "Bloxboard", string.format("%s est dans le top 10 du Top 100 avec « %s » (n°%d) 📈", me, mine.t, mine.pos), 500 + F * 0.01, true, true)
 	end
 	for _, c in certs do
 		post(S, "@bloxboard", "Bloxboard", "💿 " .. S.artist .. " : " .. c, 300 + F * 0.008, true, true)
@@ -914,6 +918,189 @@ function Engine.weeklyMedia(S, C, W, certs)
 	while #S.feed > 30 do
 		table.remove(S.feed)
 	end
+end
+
+
+---------------------------------------------------------------- rivalité
+-- Un artiste proche de toi au Top Artistes devient ton rival. Chaque semaine, celui qui est
+-- devant l'autre marque un point. Le rival peut sortir un diss ; tu réponds avec un diss track
+-- (option de l'assistant) et le clash se joue à la sortie. 8 semaines de suite devant lui = rivalité gagnée.
+local DISS = { "Pas de place pour deux", "Copie conforme", "Fin de règne", "Trop tard", "Petit joueur",
+	"Message reçu", "Retour à l'envoyeur", "Couronne en plastique", "Faux départ", "Dernier avertissement" }
+local PROVOKE = { "Le trône, c'est pour moi. Que le meilleur gagne 😤", "Tu fais du bruit… on va voir combien de temps 👀",
+	"Il paraît qu'on se compare à moi. Mauvaise idée.", "Rendez-vous au Top Artistes. Je t'attends." }
+
+local function artPos(C, id)
+	for _, r in C.art do
+		if not r.me and r.o and r.o.id == id then
+			return r.pos
+		end
+	end
+	return nil
+end
+local function pushNews(S, k, t)
+	table.insert(S.news, 1, { w = S.week, k = k, t = t })
+	while #S.news > 40 do
+		table.remove(S.news)
+	end
+end
+
+local function pickRival(S, C)
+	local mine = C.mineArt and C.mineArt.pos or 110
+	local best, bd
+	for _, r in C.art do
+		if not r.me and r.o and r.o.id and r.o.n then
+			local d = math.abs(mine - r.pos) * (r.pos < mine and 1 or 1.6)
+			if r.o.g == S.genre then
+				d *= 0.6
+			end
+			if mine <= 100 and d < 1 then
+				d = 1
+			end
+			if not bd or d < bd then
+				best, bd = r.o, d
+			end
+		end
+	end
+	return best
+end
+
+rivalry = function(S, C, W, msgs)
+	local R = S.rival
+	if not R then
+		if W >= 6 and anyOut(S) and W >= (S.rivalCd or 0) then
+			local a = pickRival(S, C)
+			if a then
+				S.rival = { id = a.id, n = a.n, g = a.g, since = W, me = 0, them = 0, streak = 0 }
+				table.insert(msgs, a.n .. " te provoque : c'est ton nouveau rival ! Passe devant au Top Artistes.")
+				pushNews(S, "rival", string.format("Ça chauffe entre %s et %s : une nouvelle rivalité est née.", S.artist, a.n))
+				post(S, handle(a.n), a.n, pick(PROVOKE), a.p * a.p * rnd(3, 8), a.p > 60, false)
+			end
+		end
+		return
+	end
+	local a = findBy(S.arts, R.id)
+	if not a then
+		S.rival = nil
+		return
+	end
+	local rp = artPos(C, R.id) or 999
+	local mp = C.mineArt and C.mineArt.pos or 999
+	R.pos = rp < 999 and rp or nil
+	R.mypos = mp < 999 and mp or nil
+	local ahead = mp < rp
+	if mp ~= rp then
+		if ahead then
+			R.me += 1
+			R.streak = math.max(1, R.streak + 1)
+		else
+			R.them += 1
+			R.streak = math.min(-1, R.streak - 1)
+		end
+	end
+	if R.ahead == false and ahead then
+		S.hype = math.min(100, S.hype + 6)
+		table.insert(msgs, "Tu passes devant " .. a.n .. " au Top Artistes !")
+		pushNews(S, "rival", string.format("%s dépasse son rival %s au Top Artistes.", S.artist, a.n))
+	end
+	R.ahead = ahead
+
+	if R.beef then
+		if W >= R.beef.w + 4 then
+			S.hype = math.max(0, S.hype - 12)
+			R.them += 2
+			R.last = { w = W, win = false, t = R.beef.t, why = "silence" }
+			table.insert(msgs, "Tu n'as pas répondu au diss de " .. a.n .. ". Les fans trouvent ça louche… (hype en baisse)")
+			pushNews(S, "beef", string.format("%s laisse le diss de %s sans réponse.", S.artist, a.n))
+			R.beef = nil
+		end
+	elseif W - R.since >= 2 and RNG:NextNumber() < 0.08 then
+		R.beef = { w = W, t = pick(DISS), q = math.clamp(a.p * 0.6 + 35 + rnd(-10, 15), 30, 99) }
+		table.insert(msgs, string.format("%s sort « %s », un diss contre toi ! Réponds avec un diss track (Studio) avant 3 semaines.", a.n, R.beef.t))
+		pushNews(S, "beef", string.format("Clash : %s attaque %s avec « %s ».", a.n, S.artist, R.beef.t))
+		post(S, handle(a.n), a.n, string.format("« %s » est dispo. %s, à toi de jouer 🎤", R.beef.t, handle(S.artist)), a.p * a.p * rnd(5, 12), a.p > 60, false)
+	end
+
+	if R.streak >= 8 then
+		S.hype = math.min(100, S.hype + 15)
+		addFans(S, S.home, a.p * 60)
+		S.rivals = (S.rivals or 0) + 1
+		S.rivalCd = W + 4
+		S.ach.rival = 1
+		table.insert(msgs, "Rivalité gagnée ! " .. a.n .. " n'arrive plus à suivre. 🏆")
+		pushNews(S, "rival", string.format("%s remporte sa rivalité contre %s.", S.artist, a.n))
+		S.rival = nil
+	end
+end
+
+clash = function(S, s)
+	local R = S.rival
+	local a = R and R.id == s.diss and findBy(S.arts, R.id)
+	if not a then
+		return nil
+	end
+	local answer = R.beef ~= nil
+	local them = R.beef and R.beef.q or math.clamp(a.p * 0.6 + 35 + rnd(-10, 15), 30, 99)
+	local mine = s.q + S.hype * 0.08 + rnd(-10, 10) + (answer and 6 or 0)
+	local win = mine >= them
+	local msg
+	if win then
+		local g = math.round(math.min(fans(S) * (answer and 0.03 or 0.02), 5e5) + a.p * 40)
+		for _, k in RK do
+			addFans(S, k, g * (k == S.home and 0.6 or 0.4 / (#RK - 1)))
+		end
+		S.hype = math.min(100, S.hype + 20)
+		a.p = math.max(10, a.p - 5)
+		R.me += 3
+		msg = string.format("Clash remporté ! « %s » met %s KO : +%s fans.", s.t, a.n, D.fmt(g))
+		pushNews(S, "clash", string.format("%s gagne le clash contre %s avec « %s ».", S.artist, a.n, s.t))
+		post(S, "@bloxboard", "Bloxboard", string.format("🥊 Le public a tranché : %s remporte le clash contre %s.", S.artist, a.n), 800 + fans(S) * 0.01, true, true)
+	else
+		S.hype = math.max(0, S.hype - 15)
+		R.them += 3
+		a.p = math.min(100, a.p + 2)
+		msg = string.format("Clash perdu… Le public préfère %s. Travaille ton prochain son.", a.n)
+		pushNews(S, "clash", string.format("%s prend le dessus sur %s dans leur clash.", a.n, S.artist))
+		post(S, handle(a.n), a.n, "C'était trop facile 😴", a.p * a.p * rnd(6, 14), a.p > 60, false)
+	end
+	R.last = { w = S.week, win = win, t = s.t, why = answer and "réponse" or "attaque" }
+	R.beef = nil
+	s.clash = win and "win" or "lose"
+	return msg
+end
+
+---------------------------------------------------------------- battles entre joueurs
+-- Puissance de scène : talent, hype, meilleur son, et une part de chance.
+function Engine.battlePower(S)
+	local bq = 0
+	for _, s in S.songs do
+		if s.out then
+			bq = math.max(bq, s.q)
+		end
+	end
+	return math.round(S.skill * 0.6 + S.hype * 0.4 + bq * 0.5 + rnd(0, 25))
+end
+function Engine.battleResult(S, win, opp, oppFans)
+	S.energy = math.max(0, S.energy - 20)
+	S.battles = S.battles or { w = 0, l = 0 }
+	local F = fans(S)
+	local g, msg
+	if win then
+		-- le gain dépend du plus petit des deux publics : battre un débutant ne rapporte presque rien
+		g = math.round(20 + math.min(oppFans, F) * 0.05)
+		S.hype = math.min(100, S.hype + 15)
+		S.battles.w += 1
+		msg = string.format("Battle gagnée contre %s : +%s fans !", opp, D.fmt(g))
+		pushNews(S, "battle", string.format("%s remporte une battle en live contre %s.", S.artist, opp))
+	else
+		g = math.round(5 + math.min(oppFans, F) * 0.01)
+		S.hype = math.max(0, S.hype - 5)
+		S.battles.l += 1
+		msg = string.format("Battle perdue contre %s. Le public t'a quand même remarqué : +%s fans.", opp, D.fmt(g))
+	end
+	addFans(S, S.home, g)
+	table.insert(S.log, 1, msg)
+	return msg, g
 end
 
 ---------------------------------------------------------------- actions
@@ -962,7 +1149,25 @@ function Engine.featA(S)
 	sortBy(copy, function(a)
 		return a.p
 	end)
-	return slice(copy, 10)
+	local list = slice(copy, 10)
+	-- featurings conclus avec de vrais joueurs du serveur (gratuits)
+	for _, f in S.pfeats do
+		table.insert(list, 1, { id = f.id, n = f.n, g = f.g, r = f.r, p = f.p, pl = true })
+	end
+	return list
+end
+
+-- Featuring accepté entre deux joueurs : chacun peut inviter l'autre sur un son.
+function Engine.addPlayerFeat(S, uid, name, genre, home, F)
+	local id = "u" .. tostring(uid)
+	S.pfeats = filter(S.pfeats, function(f)
+		return f.id ~= id
+	end)
+	local p = math.clamp(math.round(12 + math.log10(math.max(10, F)) * 11), 15, 99)
+	table.insert(S.pfeats, 1, { id = id, n = name, g = genre, r = home, p = p, w = S.week })
+	while #S.pfeats > 5 do
+		table.remove(S.pfeats)
+	end
 end
 
 -- d = { t, g, th, st, pr, ft }, accs = précisions des 4 prises (0.1 à 1)
@@ -989,8 +1194,11 @@ function Engine.record(S, d, accs)
 	if drafts >= D.MAX_DRAFTS then
 		return "Trop de sons en attente (" .. D.MAX_DRAFTS .. "). Sors-en quelques-uns d'abord.", false
 	end
+	if d.diss and not S.rival then
+		return "Tu n'as pas de rival à clasher pour l'instant.", false
+	end
 	local featP = f and f.p or nil
-	local c = D.cost(d, featP)
+	local c = D.cost(d, (f and not f.pl) and featP or nil)
 	if S.money < c then
 		return "Pas assez d'argent.", false
 	end
@@ -1010,8 +1218,13 @@ function Engine.record(S, d, accs)
 	table.insert(S.songs, {
 		id = "m" .. uid(), t = d.t, genre = d.g, th = d.th, q = q, out = false, single = true,
 		feat = f and f.n or nil, fp = f and f.p or 0, fr = f and f.r or nil, tot = 0, w = 0, wk = 0,
-		ex = d.ex == true,
+		ex = d.ex == true, diss = (d.diss and S.rival) and S.rival.id or nil, pf = (f and f.pl) and true or nil,
 	})
+	if f and f.pl then
+		S.pfeats = filter(S.pfeats, function(x)
+			return x.id ~= f.id
+		end)
+	end
 	return string.format("« %s » enregistré. Qualité %d/100.", d.t, q), true
 end
 
@@ -1024,6 +1237,10 @@ local function releaseSong(S, s, single)
 	s.vir = single and s.q >= 75 and RNG:NextNumber() < (s.q - 70) / 100
 	s.cr = s.cr or Engine.review(s)
 	S.hype = math.clamp(S.hype + (s.cr.sc - 6) * 2, 0, 100)
+	if single and s.diss then
+		return clash(S, s)
+	end
+	return nil
 end
 
 function Engine.release(S, id)
@@ -1031,8 +1248,8 @@ function Engine.release(S, id)
 	if not s or s.out then
 		return "Ce son n'est pas disponible.", false
 	end
-	releaseSong(S, s, true)
-	return string.format("« %s » sort cette semaine. Résultats à la semaine suivante.", s.t), true
+	local cl = releaseSong(S, s, true)
+	return cl or string.format("« %s » sort cette semaine. Résultats à la semaine suivante.", s.t), true
 end
 
 function Engine.project(S, title, ids)
@@ -1154,7 +1371,7 @@ function Engine.snapshot(S, C)
 		table.insert(songs, {
 			id = s.id, t = s.t, genre = s.genre, th = s.th, q = s.q, out = s.out == true, single = s.single == true,
 			feat = s.feat, rel = s.rel, pp = s.pp, wk = s.wk or 0, tot = s.tot or 0, inAlb = inAlb[s.id] == true,
-			w = s.out and (s.w or 0) or 0, lp = s.lp, cert = s.cert, ex = s.ex == true,
+			w = s.out and (s.w or 0) or 0, lp = s.lp, cert = s.cert, ex = s.ex == true, diss = s.diss ~= nil, clash = s.clash,
 			cr = s.cr and { sc = s.cr.sc, o = s.cr.o, q = s.cr.q } or nil,
 		})
 	end
@@ -1172,7 +1389,7 @@ function Engine.snapshot(S, C)
 	end
 	local feats = {}
 	for _, a in Engine.featA(S) do
-		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p), r = a.r })
+		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = a.pl and 0 or D.fcost(a.p), r = a.r, pl = a.pl == true })
 	end
 	local best = C and C.mine[1]
 	local mineArt = C and C.mineArt
@@ -1185,7 +1402,13 @@ function Engine.snapshot(S, C)
 		cer = (S.cer and not S.cer.seen) and S.cer or nil,
 		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0, prev = best.o.lp0 } or nil,
 		artRank = mineArt and mineArt.pos or nil,
-		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed,
+		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed, rivals = S.rivals or 0,
+		battles = S.battles, pfeats = #S.pfeats,
+		rival = S.rival and {
+			n = S.rival.n, g = S.rival.g, pos = S.rival.pos, mypos = S.rival.mypos, me = S.rival.me, them = S.rival.them,
+			streak = S.rival.streak, since = S.rival.since, last = S.rival.last,
+			beef = S.rival.beef and { t = S.rival.beef.t, left = math.max(1, S.rival.beef.w + 4 - S.week) } or nil,
+		} or nil,
 		drafts = (function()
 			local n = 0
 			for _, s in S.songs do
@@ -1199,7 +1422,7 @@ function Engine.snapshot(S, C)
 end
 
 local CT = {
-	hot = "Hot 100", alb = "Bloxboard 200", art = "Artist 100", reg = "Global", str = "Streaming",
+	hot = "Top 100", alb = "Top Albums", art = "Top Artistes", reg = "Global", str = "Streaming",
 	sal = "Ventes", rad = "Radio", ye = "Fin d'année",
 }
 local function mv(r)

@@ -79,7 +79,7 @@ local function home(A)
 		end
 	end
 	K.text(w, headline, { size = 18, w = "heavy" })
-	K.text(w, S.top and S.top.pos <= 100 and ("Ton meilleur titre : n°" .. S.top.pos .. " au Hot 100") or "Aucun de tes titres au Hot 100 pour l'instant", { size = 13, w = "bold", color = C.mute })
+	K.text(w, S.top and S.top.pos <= 100 and ("Ton meilleur titre : n°" .. S.top.pos .. " au Top 100") or "Aucun de tes titres au Top 100 pour l'instant", { size = 13, w = "bold", color = C.mute })
 	K.press(w)
 	w.Activated:Connect(function()
 		A.chTab = "hot"
@@ -117,7 +117,7 @@ end
 
 ---------------------------------------------------------------- Bloxboard (magazine clair)
 local CHARTS = {
-	{ "news", "Actus" }, { "hot", "Hot 100" }, { "alb", "Bloxboard 200" }, { "art", "Artist 100" },
+	{ "news", "Actus" }, { "hot", "Top 100" }, { "alb", "Top Albums" }, { "art", "Top Artistes" },
 	{ "reg", "Global" }, { "str", "Streaming" }, { "sal", "Ventes" }, { "rad", "Radio" }, { "ye", "Fin d'année" },
 }
 local MOVE_COL = { up = hex("16A34A"), down = hex("DC2626"), new = hex("FF5A3C"), gold = hex("CA8A04"), mute = hex("9CA3AF") }

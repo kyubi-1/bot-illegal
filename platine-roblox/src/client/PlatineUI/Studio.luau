@@ -33,7 +33,7 @@ local function pot(A)
 end
 local function cost(A)
 	local f = A.draft.ft and featById(A, A.draft.ft)
-	return A.D.cost(A.draft, f and f.p)
+	return A.D.cost(A.draft, (f and not f.pl) and f.p or nil)
 end
 
 ---------------------------------------------------------------- cabine vocale
@@ -84,11 +84,12 @@ function St.booth(A)
 			conn:Disconnect()
 		end
 		local before = #A.state.songs
-		A.call("record", { t = title, g = d.g, th = d.th, st = d.st, pr = d.pr, ft = d.ft, ex = d.ex, accs = G.accs }, function(res)
+		A.call("record", { t = title, g = d.g, th = d.th, st = d.st, pr = d.pr, ft = d.ft, ex = d.ex, diss = (d.diss and A.state.rival) and true or nil, accs = G.accs }, function(res)
 			close()
 			if res.ok and A.state and #A.state.songs > before then
 				local s = A.state.songs[#A.state.songs]
 				d.t = A.randomTitle()
+				d.diss = false
 				d.ft = nil
 				St.result(A, s)
 			end
@@ -193,6 +194,9 @@ end
 ---------------------------------------------------------------- assistant de session
 function St.wizard(A)
 	local D, d = A.D, A.draft
+	if d.ft and not featById(A, d.ft) then
+		d.ft = nil -- featuring consommé ou plus disponible
+	end
 	local step = 1
 	local col, close = A.screen({ z = 130 })
 
@@ -296,6 +300,20 @@ function St.wizard(A)
 			draw()
 		end)
 		K.small(body, d.ex and "Explicite : +6 % de streams, mais la radio le diffuse deux fois moins." or "Clean : diffusion radio normale.")
+		local R = A.state.rival
+		if R then
+			K.label(body, "Clash")
+			K.segmented(body, { { false, "Son normal" }, { true, "🥊 Diss track" } }, d.diss == true, function(v)
+				d.diss = v
+				draw()
+			end)
+			if d.diss then
+				K.small(body, string.format("Ce son vise %s. À sa sortie en single, le public tranche : gagne et tu prends des fans, perds et ta hype chute.%s",
+					R.n, R.beef and " Tu réponds à son diss : bonus de riposte !" or ""), C.pink)
+			end
+		else
+			d.diss = false
+		end
 	end
 
 	local function stepProd()
@@ -331,8 +349,8 @@ function St.wizard(A)
 		end)
 		for _, f in A.state.feats do
 			K.option(body, {
-				icon = "⭐", title = f.n, sub = f.g .. " · popularité " .. math.round(f.p) .. " · " .. D.RN[f.r],
-				right = D.eur(f.c), selected = d.ft == f.id,
+				icon = f.pl and "🤝" or "⭐", title = f.n, sub = (f.pl and "Joueur du serveur · " or "") .. f.g .. " · popularité " .. math.round(f.p) .. " · " .. D.RN[f.r],
+				right = f.c > 0 and D.eur(f.c) or "Offert", selected = d.ft == f.id,
 			}, function()
 				d.ft = f.id
 				draw()
@@ -359,6 +377,7 @@ function St.wizard(A)
 			{ "Studio", D.STUDIOS[d.st].n },
 			{ "Production", D.PRODS[d.pr].n },
 			{ "Featuring", f and f.n or "Personne" },
+			{ "Clash", (d.diss and A.state.rival) and ("🥊 contre " .. A.state.rival.n) or "—" },
 		} do
 			local r = K.box(list, UDim2.new(1, 0, 0, 22))
 			K.text(r, x[1], { size = 14, color = C.mute, sz = UDim2.new(0.4, 0, 1, 0), auto = K.NONE })

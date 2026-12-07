@@ -113,6 +113,128 @@ if decal then
 end
 spawnPad.Parent = world
 
+-- Quartier général : chaque zone ouvre une partie de l'appli (voir PlatineUI, ProximityPromptService)
+local PINK = Color3.fromRGB(255, 61, 139)
+local VIOLET = Color3.fromRGB(139, 92, 246)
+local FONT = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
+
+local function screen(name, size, cf, title, body, color)
+	local p = part({ Name = name, Size = size, CFrame = cf, Color = Color3.fromRGB(8, 10, 14), Material = Enum.Material.SmoothPlastic })
+	part({ Name = name .. "Frame", Size = size + Vector3.new(0.8, 0.8, -0.4), CFrame = cf * CFrame.new(0, 0, 0.3), Color = color, Material = Enum.Material.Neon })
+	local g = Instance.new("SurfaceGui")
+	g.Face = Enum.NormalId.Front
+	g.PixelsPerStud = 30
+	g.LightInfluence = 0
+	g.Parent = p
+	local t = Instance.new("TextLabel")
+	t.Name = "Title"
+	t.Size = UDim2.fromScale(1, 0.24)
+	t.BackgroundTransparency = 1
+	t.Text = title
+	t.TextColor3 = color
+	t.TextScaled = true
+	t.FontFace = FONT
+	t.Parent = g
+	local b = Instance.new("TextLabel")
+	b.Name = "Body"
+	b.Position = UDim2.fromScale(0.05, 0.28)
+	b.Size = UDim2.fromScale(0.9, 0.68)
+	b.BackgroundTransparency = 1
+	b.Text = body
+	b.TextColor3 = Color3.fromRGB(240, 240, 245)
+	b.TextScaled = true
+	b.TextYAlignment = Enum.TextYAlignment.Top
+	b.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Bold)
+	b.Parent = g
+	return p
+end
+
+local function zone(name, pos, zoneKey, action, label, icon, color)
+	local pad = part({ Name = name, Size = Vector3.new(10, 0.3, 10), Position = pos, Color = color, Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false })
+	local anchor = part({ Name = name .. "Anchor", Size = Vector3.new(1, 1, 1), Position = pos + Vector3.new(0, 3, 0), Transparency = 1, CanCollide = false })
+	local pr = Instance.new("ProximityPrompt")
+	pr.Name = "PlatineZone"
+	pr.ActionText = action
+	pr.ObjectText = label
+	pr.KeyboardKeyCode = Enum.KeyCode.E
+	pr.HoldDuration = 0
+	pr.MaxActivationDistance = 12
+	pr.RequiresLineOfSight = false
+	pr:SetAttribute("Zone", zoneKey)
+	pr.Parent = anchor
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(260, 64)
+	bb.StudsOffset = Vector3.new(0, 6, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 90
+	bb.Parent = anchor
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+	t.BackgroundTransparency = 0.25
+	t.Text = icon .. "  " .. label
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextScaled = true
+	t.FontFace = FONT
+	t.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = t
+	local st = Instance.new("UIStroke")
+	st.Color = color
+	st.Thickness = 2
+	st.Parent = t
+	local pd = Instance.new("UIPadding")
+	pd.PaddingLeft = UDim.new(0, 14)
+	pd.PaddingRight = UDim.new(0, 14)
+	pd.PaddingTop = UDim.new(0, 8)
+	pd.PaddingBottom = UDim.new(0, 8)
+	pd.Parent = t
+	return pad
+end
+
+-- Cabine vocale vitrée (gauche)
+local bx, bz = -48, -14
+part({ Name = "BoothFloor", Size = Vector3.new(16, 1, 14), Position = Vector3.new(bx, 0.5, bz), Color = Color3.fromRGB(20, 20, 26) })
+part({ Name = "BoothBack", Size = Vector3.new(16, 14, 1), Position = Vector3.new(bx, 8, bz - 7), Color = Color3.fromRGB(16, 52, 50), Material = Enum.Material.Fabric })
+for _, dx in { -8, 8 } do
+	part({ Name = "BoothGlass", Size = Vector3.new(0.4, 14, 14), Position = Vector3.new(bx + dx, 8, bz), Color = Color3.fromRGB(180, 220, 255), Material = Enum.Material.Glass, Transparency = 0.6 })
+end
+part({ Name = "MicStand", Size = Vector3.new(0.3, 5, 0.3), Position = Vector3.new(bx, 3.5, bz - 2), Color = Color3.fromRGB(30, 30, 30) })
+part({ Name = "Mic", Shape = Enum.PartType.Ball, Size = Vector3.new(1, 1, 1), Position = Vector3.new(bx, 6.3, bz - 2), Color = Color3.fromRGB(200, 200, 210), Material = Enum.Material.Metal })
+part({ Name = "OnAir", Size = Vector3.new(6, 1.6, 0.4), Position = Vector3.new(bx, 13.5, bz + 7.2), Color = Color3.fromRGB(255, 40, 60), Material = Enum.Material.Neon })
+zone("ZoneStudio", Vector3.new(bx, 1.1, bz + 10), "studio", "Enregistrer", "Cabine vocale", "🎙️", PINK)
+
+-- Bureau du manager (droite)
+local ox, oz = 48, -14
+part({ Name = "Desk", Size = Vector3.new(12, 3.4, 5), Position = Vector3.new(ox, 1.7, oz), Color = Color3.fromRGB(60, 40, 30), Material = Enum.Material.Wood })
+part({ Name = "Chair", Size = Vector3.new(3, 5, 3), Position = Vector3.new(ox, 2.5, oz - 4.5), Color = Color3.fromRGB(20, 20, 20) })
+part({ Name = "Laptop", Size = Vector3.new(3, 0.2, 2), Position = Vector3.new(ox - 2, 3.5, oz), Color = Color3.fromRGB(180, 180, 190), Material = Enum.Material.Metal })
+part({ Name = "Contracts", Size = Vector3.new(2, 0.4, 2.6), Position = Vector3.new(ox + 3, 3.6, oz + 0.5), Color = Color3.fromRGB(245, 240, 225) })
+zone("ZoneBiz", Vector3.new(ox, 1.1, oz + 9), "biz", "Négocier", "Bureau du manager", "💼", Color3.fromRGB(250, 204, 21))
+
+-- Mur des disques (mur gauche) et écran Bloxboard (mur droit)
+for i = 0, 5 do
+	local y, z = 12 + (i % 2) * 10, 10 + math.floor(i / 2) * 14 - 14
+	part({ Name = "RecordFrame", Size = Vector3.new(0.6, 8, 8), Position = Vector3.new(-78.7, y, z), Color = Color3.fromRGB(30, 22, 12), Material = Enum.Material.Wood })
+	part({ Name = "RecordDisc", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 6, 6), Position = Vector3.new(-78.2, y, z),
+		Color = i % 3 == 0 and Color3.fromRGB(185, 242, 255) or (i % 3 == 1 and Color3.fromRGB(229, 231, 235) or Color3.fromRGB(250, 204, 21)),
+		Material = Enum.Material.Foil })
+end
+zone("ZoneDisco", Vector3.new(-68, 1.1, 10), "disco", "Admirer", "Mur des disques", "💿", Color3.fromRGB(229, 231, 235))
+screen("ChartScreen", Vector3.new(36, 20, 1), CFrame.new(78.5, 16, 10) * CFrame.Angles(0, math.rad(90), 0),
+	"BLOXBOARD", "Top 100 · Top Albums · Top Artistes\nApproche-toi pour consulter les classements", Color3.fromRGB(255, 90, 60))
+zone("ZoneCharts", Vector3.new(68, 1.1, 10), "charts", "Consulter", "Écran Bloxboard", "📈", Color3.fromRGB(255, 90, 60))
+
+-- Scène : battles entre joueurs
+screen("StageScreen", Vector3.new(30, 10, 1), CFrame.new(-54, 28, -57.2) * CFrame.Angles(0, math.pi, 0), "SCÈNE · BATTLES",
+	"Défie un joueur du serveur\ndepuis l'onglet Joueurs ou ici", PINK)
+zone("ZoneStage", Vector3.new(0, 3.2, -36), "stage", "Défier", "Scène · Battles & feats", "⚔️", PINK)
+
+-- Écran « Top du serveur » près du point d'apparition
+screen("ServerBoard", Vector3.new(18, 12, 1), CFrame.new(-22, 8, 14) * CFrame.Angles(0, math.rad(-42), 0), "TOP DU SERVEUR", "Chargement…", VIOLET)
+zone("ZoneBoard", Vector3.new(-17, 0.6, 6), "board", "Voir", "Top du serveur", "🏆", VIOLET)
+
 world.Parent = workspace
 local base = workspace:FindFirstChild("Baseplate")
 if base then

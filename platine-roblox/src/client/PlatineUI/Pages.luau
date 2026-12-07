@@ -66,6 +66,72 @@ function P.Make(A)
 end
 
 ---------------------------------------------------------------- Carrière
+-- Carte « Rivalité » : toi contre ton rival au Top Artistes, diss en attente, dernier clash
+local function rivalCard(A, page)
+	local D, S = A.D, A.state
+	local R = S.rival
+	if not R then
+		if (S.rivals or 0) > 0 then
+			local c = K.glass(page, { gap = 4, pad = 14 })
+			K.text(c, "🥊 " .. S.rivals .. " rivalité" .. (S.rivals > 1 and "s" or "") .. " gagnée" .. (S.rivals > 1 and "s" or ""), { size = 16, w = "heavy" })
+			K.small(c, "Un nouveau rival va bientôt se manifester…")
+		end
+		return
+	end
+	local card = K.glass(page, { gap = 12, pad = 16 })
+	local st = card:FindFirstChildOfClass("UIStroke")
+	st.Thickness, st.Transparency = 1.5, 0.2
+	st:FindFirstChildOfClass("UIGradient"):Destroy()
+	K.grad(st, ColorSequence.new(C.coral, C.red), 0)
+	K.header(card, "🥊 Rivalité")
+	local duel = K.box(card, UDim2.new(1, 0, 0, 96))
+	local function side(x, anchor, avatarFn, name, pos)
+		local col = K.box(duel, UDim2.new(0.4, 0, 1, 0), { AnchorPoint = Vector2.new(anchor, 0), Position = UDim2.fromScale(x, 0) })
+		K.vlist(col, 4, Enum.HorizontalAlignment.Center)
+		avatarFn(col)
+		K.text(col, name, { size = 15, w = "heavy", ax = K.CENTER, wrap = false })
+		K.text(col, pos and ("#" .. pos .. " Top Artistes") or "Hors classement", { size = 12, w = "bold", color = C.mute, ax = K.CENTER, wrap = false })
+	end
+	side(0, 0, function(col)
+		K.avatar(col, A.player.UserId, 52)
+	end, S.artist, R.mypos)
+	side(1, 1, function(col)
+		local i = K.initial(col, R.n, 52)
+		K.stroke(i, C.red, 2, 0)
+	end, R.n, R.pos)
+	local vs = K.gradText(duel, "VS", 30, ColorSequence.new(C.coral, C.red), { ax = K.CENTER, sz = UDim2.new(0.2, 0, 0, 52), auto = K.NONE })
+	vs.Position = UDim2.fromScale(0.4, 0)
+	-- score
+	local tot = math.max(1, R.me + R.them)
+	local sc = K.box(card, UDim2.new(1, 0, 0, 18))
+	K.text(sc, tostring(R.me), { size = 15, w = "heavy", color = C.mint, sz = UDim2.new(0, 40, 1, 0), auto = K.NONE })
+	local bar = K.progress(sc, R.me / tot, { sz = UDim2.new(1, -90, 0, 8), seq = T.MINTSEQ, track = C.red, trackT = 0.4 })
+	bar.Position = UDim2.new(0, 45, 0.5, -4)
+	local th = K.text(sc, tostring(R.them), { size = 15, w = "heavy", color = C.red, ax = K.RIGHT, sz = UDim2.new(0, 40, 1, 0), auto = K.NONE })
+	th.AnchorPoint, th.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
+	local streak = R.streak or 0
+	K.small(card, streak > 0 and string.format("Tu es devant depuis %d semaine%s. Encore %d pour remporter la rivalité.", streak, streak > 1 and "s" or "", math.max(0, 8 - streak))
+		or streak < 0 and string.format("%s te devance depuis %d semaine%s. Sors du lourd !", R.n, -streak, streak < -1 and "s" or "")
+		or "Chaque semaine, celui qui est devant au Top Artistes marque un point.")
+	if R.beef then
+		local b = K.glass(card, { gap = 8, pad = 12, tint = C.red, transp = 0.82, radius = 16 })
+		K.text(b, string.format("🔥 %s t'a clashé avec « %s » !", R.n, R.beef.t), { size = 15, w = "heavy" })
+		K.small(b, string.format("Réponds avec un diss track avant %d semaine%s, sinon ta hype va chuter.", R.beef.left, R.beef.left > 1 and "s" or ""), C.ink)
+		K.button(b, "Répondre avec un diss track", { style = "danger", icon = "🥊", sz = UDim2.new(1, 0, 0, 44) }, function()
+			A.draft.diss = true
+			A.wizard()
+		end)
+	elseif R.last then
+		K.small(card, (R.last.win and "✅ Dernier clash gagné avec « " or (R.last.why == "silence" and "❌ Tu n'as pas répondu à « " or "❌ Dernier clash perdu avec « ")) .. R.last.t .. " »")
+	end
+	if not R.beef then
+		K.button(card, "Lancer un diss track", { style = "glass", icon = "🥊", sz = UDim2.new(1, 0, 0, 44) }, function()
+			A.draft.diss = true
+			A.wizard()
+		end)
+	end
+end
+
 function P.Home(A)
 	local D, S, page = A.D, A.state, A.page
 	local L = S.last
@@ -89,7 +155,7 @@ function P.Home(A)
 	rank:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
 	rank:FindFirstChildOfClass("UIListLayout").VerticalAlignment = Enum.VerticalAlignment.Center
 	K.gradText(rank, S.artRank and S.artRank <= 100 and ("#" .. S.artRank) or "—", 24, T.SIGNATURE, { ax = K.CENTER })
-	K.text(rank, "ARTIST 100", { size = 9, w = "heavy", color = C.mute, ax = K.CENTER })
+	K.text(rank, "TOP ARTISTES", { size = 9, w = "heavy", color = C.mute, ax = K.CENTER })
 
 	local en = K.box(prof, UDim2.new(1, 0, 0, 18))
 	K.text(en, "⚡ Énergie", { size = 13, w = "bold", color = C.mute, sz = UDim2.new(0, 90, 1, 0), auto = K.NONE })
@@ -104,6 +170,8 @@ function P.Home(A)
 	K.stat(g, "Fans", D.fmt(S.fans), { icon = "👥", sub = L and (fmtDelta(L.fans, false, D) .. " cette sem.") or " " })
 	K.stat(g, "Auditeurs mensuels", D.fmt(S.ml), { icon = "🎧", sub = "sur Wavely" })
 	K.stat(g, "Hype", math.round(S.hype) .. " / 100", { icon = "🔥", seq = T.SIGNATURE, sub = S.hype > 60 and "Tout le monde en parle" or (S.hype > 25 and "Ça bouge" or "Calme plat") })
+
+	rivalCard(A, page)
 
 	-- Actions rapides
 	K.header(page, "Cette semaine")
@@ -162,7 +230,7 @@ function P.Home(A)
 		local b = K.box(col, UDim2.new(1, 0, 0, 22))
 		K.hlist(b, 6)
 		if latest.lp then
-			K.badge(b, "#" .. latest.lp .. " HOT 100", C.coral, { solid = true, h = 22 })
+			K.badge(b, "#" .. latest.lp .. " TOP 100", C.coral, { solid = true, h = 22 })
 		else
 			K.badge(b, "HORS CLASSEMENT", C.mute, { h = 22 })
 		end
@@ -408,9 +476,9 @@ function P.Biz(A)
 		local rec = K.glass(page, { gap = 8 })
 		K.header(rec, "Records")
 		for _, x in {
-			{ "Meilleure place Hot 100", S.best and ("n°" .. S.best) or "—" },
-			{ "Meilleure place Bloxboard 200", S.bestA and ("n°" .. S.bestA) or "—" },
-			{ "Meilleure place Artist 100", S.bestArt and ("n°" .. S.bestArt) or "—" },
+			{ "Meilleure place Top 100", S.best and ("n°" .. S.best) or "—" },
+			{ "Meilleure place Top Albums", S.bestA and ("n°" .. S.bestA) or "—" },
+			{ "Meilleure place Top Artistes", S.bestArt and ("n°" .. S.bestArt) or "—" },
 		} do
 			local r2 = K.box(rec, UDim2.new(1, 0, 0, 24))
 			K.text(r2, x[1], { size = 15, color = C.mute, sz = UDim2.new(0.7, 0, 1, 0), auto = K.NONE })
@@ -423,11 +491,57 @@ end
 ---------------------------------------------------------------- Joueurs
 local MEDAL = { T.GOLDSEQ, ColorSequence.new(Color3.fromHex("F1F5F9"), Color3.fromHex("94A3B8")), ColorSequence.new(Color3.fromHex("FDBA74"), Color3.fromHex("B45309")) }
 
+local function serverBoard(A, page)
+	local D, B = A.D, A.board
+	local S = A.state
+	local info = K.glass(page, { gap = 6, pad = 14 })
+	K.text(info, "🎮 Les artistes de ce serveur", { size = 17, w = "heavy" })
+	K.small(info, "Classés par fans gagnés depuis leur arrivée. 🤝 Feat : vous pourrez chacun inviter l'autre sur un son, gratuitement. ⚔️ Battle : 20 d'énergie, le plus fort sur scène gagne des fans.")
+	if S and S.battles then
+		K.small(info, string.format("Tes battles : %d victoire%s, %d défaite%s", S.battles.w, S.battles.w > 1 and "s" or "", S.battles.l, S.battles.l > 1 and "s" or ""), C.pink)
+	end
+	local rows = B.server or {}
+	if #rows <= 1 then
+		K.small(page, "Tu es seul sur le serveur pour l'instant. Invite des amis à rejoindre la partie !")
+	end
+	for i, r in rows do
+		local c = K.glass(page, { gap = 10, pad = 12, transp = r.me and 0.88 or 0.94 })
+		K.row(c, {
+			left = function(row)
+				K.text(row, tostring(i), { size = 18, w = "heavy", sz = UDim2.new(0, 22, 0, 44), auto = K.NONE, ax = K.CENTER, color = C.mute })
+				K.avatar(row, r.id, 44, r.me)
+			end,
+			lw = 22 + 12 + 44, rw = 96,
+			text = "<b>" .. K.esc(r.artist) .. "</b>" .. (r.me and K.span("  (toi)", T.HEX.mute, 13) or "") .. "\n" .. K.span(K.esc(r.genre) .. " · " .. D.fmt(r.fans) .. " fans", T.HEX.mute, 13),
+			right = function(row)
+				K.text(row, "+" .. D.fmt(r.gain), { size = 16, w = "heavy", ax = K.RIGHT, color = C.mint, sz = UDim2.new(0, 96, 0, 0) })
+			end,
+		})
+		if not r.me and S then
+			local bt = K.box(c, UDim2.new(1, 0, 0, 40))
+			K.hlist(bt, 8)
+			K.button(bt, "Feat", { icon = "🤝", sz = UDim2.new(0.5, -4, 1, 0), size = 14 }, function()
+				A.call("invite", { to = r.id, k = "feat" })
+			end)
+			K.button(bt, "Battle", { icon = "⚔️", style = "danger", sz = UDim2.new(0.5, -4, 1, 0), size = 14, disabled = S.energy < 20, why = "Il faut 20 d'énergie pour une battle." }, function()
+				A.call("invite", { to = r.id, k = "battle" })
+			end)
+		end
+	end
+end
+
 function P.Board(A)
 	local D, page = A.D, A.page
-	K.title(page, "Classement des joueurs", 28)
+	K.title(page, "Joueurs", 28)
+	K.segmented(page, { { "world", "🌍 Monde" }, { "server", "🎮 Ce serveur" } }, A.boardTab, function(k)
+		A.boardTab = k
+		A.call("board")
+	end)
 	local B = A.board
-	if not B then
+	if B and A.boardTab == "server" then
+		serverBoard(A, page)
+		B = nil
+	elseif not B then
 		K.small(page, "Chargement du classement…")
 	else
 		K.small(page, B.note)
@@ -465,7 +579,7 @@ function P.Board(A)
 						K.avatar(row, r.id, 40, false)
 					end,
 					lw = 26 + 12 + 40, rw = 90,
-					text = "<b>" .. K.esc(r.artist) .. "</b>\n" .. K.span(K.esc(r.genre) .. " · sem. " .. (r.week or 1) .. " · Hot 100 " .. ((r.peak or 0) > 0 and ("n°" .. r.peak) or "—"), T.HEX.mute, 13),
+					text = "<b>" .. K.esc(r.artist) .. "</b>\n" .. K.span(K.esc(r.genre) .. " · sem. " .. (r.week or 1) .. " · Top 100 " .. ((r.peak or 0) > 0 and ("n°" .. r.peak) or "—"), T.HEX.mute, 13),
 					right = function(row)
 						K.text(row, D.fmt(r.fans), { size = 16, w = "heavy", ax = K.RIGHT, sz = UDim2.new(0, 90, 0, 0) })
 					end,

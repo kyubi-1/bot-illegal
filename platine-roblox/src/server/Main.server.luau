@@ -11,6 +11,10 @@ local Engine = require(script.Parent:WaitForChild("Engine"))
 local Remote = Instance.new("RemoteFunction")
 Remote.Name = "Remote"
 Remote.Parent = Folder
+-- Notifications serveur → client (invitations, battles, annonces)
+local Push = Instance.new("RemoteEvent")
+Push.Name = "Push"
+Push.Parent = Folder
 
 ---------------------------------------------------------------- DataStores
 local Saves, Board, BoardInfo
@@ -35,6 +39,7 @@ local function retry(n, f)
 	return false, res
 end
 
+local invites = {} -- [UserId invité] = { [UserId de l'invitant] = { k = "feat" | "battle", t = os.clock() } }
 local sessions = {} -- [Player] = { S, C, loaded, dirty, busy, canSave }
 
 local function boardEntry(S)
@@ -104,6 +109,7 @@ Players.PlayerAdded:Connect(function(player)
 		if ok then
 			if type(data) == "table" and type(data.fansR) == "table" then
 				ses.S = Engine.fix(data)
+				ses.f0 = Engine.fans(ses.S)
 				ses.C = Engine.charts(ses.S, false)
 			end
 		else
@@ -122,6 +128,7 @@ Players.PlayerRemoving:Connect(function(player)
 		save(player, ses)
 	end
 	sessions[player] = nil
+	invites[player.UserId] = nil
 end)
 
 game:BindToClose(function()
@@ -250,6 +257,7 @@ handlers.create = function(player, ses, p)
 		return { toast = "Le filtre de texte ne répond pas. Réessaie dans un instant." }
 	end
 	ses.S = Engine.new(filtered, p.genre, p.home)
+	ses.f0 = Engine.fans(ses.S)
 	ses.C = Engine.charts(ses.S, false)
 	return { ok = true }
 end
@@ -275,7 +283,7 @@ handlers.record = function(player, ses, p)
 	end
 	local d = {
 		t = filtered, g = p.g, th = p.th, st = num(p.st), pr = num(p.pr),
-		ft = type(p.ft) == "string" and p.ft or nil, ex = p.ex == true,
+		ft = type(p.ft) == "string" and p.ft or nil, ex = p.ex == true, diss = p.diss == true,
 	}
 	local msg, ok = Engine.record(ses.S, d, type(p.accs) == "table" and p.accs or {})
 	return { ok = ok, toast = msg }
@@ -327,6 +335,24 @@ handlers.charts = function(_, ses, p)
 	return { chart = Engine.chartView(ses.S, ses.C, p.tab, p.sub), readonly = true }
 end
 
+---------------------------------------------------------------- multijoueur : joueurs du serveur
+local function serverRows(player)
+	local rows = {}
+	for pl, ses in sessions do
+		if ses.S and pl.Parent then
+			local F = math.floor(Engine.fans(ses.S))
+			table.insert(rows, {
+				id = pl.UserId, artist = ses.S.artist, genre = ses.S.genre, fans = F,
+				gain = math.max(0, F - (ses.f0 or F)), me = pl == player, week = ses.S.week,
+			})
+		end
+	end
+	table.sort(rows, function(a, b)
+		return a.gain > b.gain or (a.gain == b.gain and a.fans > b.fans)
+	end)
+	return rows
+end
+
 handlers.board = function(player)
 	local rows = {}
 	for _, r in boardRows do
@@ -334,7 +360,114 @@ handlers.board = function(player)
 		c.me = r.id == player.UserId
 		table.insert(rows, c)
 	end
-	return { board = { rows = rows, note = boardNote }, readonly = true }
+	return { board = { rows = rows, note = boardNote, server = serverRows(player) }, readonly = true }
+end
+
+local INVITE_TTL = 90
+local function liveSession(id)
+	local pl = Players:GetPlayerByUserId(tonumber(id) or 0)
+	local ses = pl and sessions[pl]
+	if pl and ses and ses.S then
+		return pl, ses
+	end
+	return nil
+end
+
+-- Écran de la scène 3D (voir World) : affiche la dernière battle
+local function stageShow(text)
+	local w = workspace:FindFirstChild("PlatineWorld")
+	local scr = w and w:FindFirstChild("StageScreen")
+	local lbl = scr and scr:FindFirstChild("Body", true)
+	if lbl then
+		lbl.Text = text
+	end
+end
+
+-- Place les deux personnages face à face sur la scène
+local function toStage(pl, x)
+	pcall(function()
+		local root = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			root.CFrame = CFrame.new(x, 6, -44) * CFrame.Angles(0, x < 0 and math.rad(-90) or math.rad(90), 0)
+		end
+	end)
+end
+
+handlers.invite = function(player, ses, p)
+	local k = p.k == "battle" and "battle" or "feat"
+	local to, tses = liveSession(p.to)
+	if not to or to == player then
+		return { toast = "Ce joueur n'est plus disponible.", readonly = true }
+	end
+	if k == "battle" and ses.S.energy < 20 then
+		return { toast = "Il faut 20 d'énergie pour une battle.", readonly = true }
+	end
+	invites[to.UserId] = invites[to.UserId] or {}
+	local prev = invites[to.UserId][player.UserId]
+	if prev and os.clock() - prev.t < 20 then
+		return { toast = "Invitation déjà envoyée, attends sa réponse.", readonly = true }
+	end
+	invites[to.UserId][player.UserId] = { k = k, t = os.clock() }
+	Push:FireClient(to, {
+		k = "invite", kind = k, from = player.UserId, artist = ses.S.artist, genre = ses.S.genre,
+		fans = math.floor(Engine.fans(ses.S)),
+	})
+	local what = k == "battle" and "Défi de battle envoyé à " or "Invitation de featuring envoyée à "
+	return { toast = what .. tses.S.artist .. ".", readonly = true }
+end
+
+handlers.answer = function(player, ses, p)
+	local mine = invites[player.UserId]
+	local from = tonumber(p.from)
+	local inv = mine and from and mine[from]
+	if not inv or os.clock() - inv.t > INVITE_TTL then
+		return { toast = "Cette invitation a expiré.", readonly = true }
+	end
+	mine[from] = nil
+	local fp, fses = liveSession(from)
+	if not fp then
+		return { toast = "Ce joueur a quitté le serveur.", readonly = true }
+	end
+	if p.ok ~= true then
+		Push:FireClient(fp, { k = "toast", t = ses.S.artist .. " a décliné ton invitation." })
+		return { toast = "Invitation déclinée.", readonly = true }
+	end
+	local A, B = fses.S, ses.S
+	if inv.k == "feat" then
+		Engine.addPlayerFeat(A, player.UserId, B.artist, B.genre, B.home, Engine.fans(B))
+		Engine.addPlayerFeat(B, fp.UserId, A.artist, A.genre, A.home, Engine.fans(A))
+		fses.dirty = true
+		Push:FireClient(fp, { k = "refresh", t = "🤝 " .. B.artist .. " accepte le featuring ! Choisis-le à l'étape Featuring du Studio." })
+		return { toast = "🤝 Featuring conclu avec " .. A.artist .. " : choisis-le à l'étape Featuring du Studio." }
+	end
+	-- battle
+	if A.energy < 20 or B.energy < 20 then
+		Push:FireClient(fp, { k = "toast", t = "Battle annulée : il faut 20 d'énergie chacun." })
+		return { toast = "Battle annulée : il faut 20 d'énergie chacun.", readonly = true }
+	end
+	local pa, pb = Engine.battlePower(A), Engine.battlePower(B)
+	local aWin = pa >= pb
+	local FA, FB = Engine.fans(A), Engine.fans(B)
+	local ma, ga = Engine.battleResult(A, aWin, B.artist, FB)
+	local mb, gb = Engine.battleResult(B, not aWin, A.artist, FA)
+	fses.dirty = true
+	setLeaderstat(fp, fses)
+	local result = {
+		a = { id = fp.UserId, artist = A.artist, power = pa, gain = ga },
+		b = { id = player.UserId, artist = B.artist, power = pb, gain = gb },
+		win = aWin and fp.UserId or player.UserId,
+	}
+	toStage(fp, -12)
+	toStage(player, 12)
+	local winner = aWin and A.artist or B.artist
+	stageShow(string.format("⚔️ %s %d — %d %s\n🏆 %s", A.artist, pa, pb, B.artist, winner))
+	Push:FireClient(fp, { k = "battle", r = result, t = ma, refresh = true })
+	for _, pl in Players:GetPlayers() do
+		if pl ~= fp and pl ~= player then
+			Push:FireClient(pl, { k = "toast", t = string.format("⚔️ Battle sur la scène : %s bat %s !", winner, aWin and B.artist or A.artist) })
+		end
+	end
+	return { battle = result, toast = mb }
 end
 
 handlers.reset = function(_, ses)
@@ -344,6 +477,26 @@ handlers.reset = function(_, ses)
 end
 
 local NEEDS_GAME = { init = false, create = false, board = false }
+
+-- Écran 3D « Top du serveur » (voir World) : fans gagnés depuis l'arrivée sur le serveur
+task.spawn(function()
+	while true do
+		task.wait(5)
+		local w = workspace:FindFirstChild("PlatineWorld")
+		local scr = w and w:FindFirstChild("ServerBoard")
+		local lbl = scr and scr:FindFirstChild("Body", true)
+		if lbl then
+			local lines = {}
+			for i, r in serverRows(nil) do
+				if i > 6 then
+					break
+				end
+				table.insert(lines, string.format("%d. %s  +%s", i, r.artist, D.fmt(r.gain)))
+			end
+			lbl.Text = #lines > 0 and table.concat(lines, "\n") or "Personne en piste…\nCrée ton artiste !"
+		end
+	end
+end)
 
 Remote.OnServerInvoke = function(player, action, p)
 	local ses = sessions[player]
