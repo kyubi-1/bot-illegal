@@ -1,0 +1,3033 @@
+<roblox version="4">
+<Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Platine</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Data</string><ProtectedString name="Source"><![CDATA[-- Platine : constantes et formules partagées entre le serveur et le client.
+local Data = {}
+
+Data.GENRES = { "Rap", "Drill", "R&B", "Pop", "Afro", "Électro" }
+Data.THEMES = { "Ambition", "Rupture", "La nuit", "Quartier", "Fête", "Famille", "Argent", "Amour" }
+Data.RK = { "EU", "NA", "LA", "AF", "AS" }
+Data.RN = { EU = "Europe", NA = "Amérique du Nord", LA = "Amérique latine", AF = "Afrique", AS = "Asie" }
+Data.CAP = { EU = 6e7, NA = 7e7, LA = 4e7, AF = 4e7, AS = 9e7 }
+
+-- c = coût, z = largeur de la zone verte (mini-jeu), p = bonus de potentiel
+Data.STUDIOS = {
+	{ n = "Chambre", c = 0, z = 12, p = 0 },
+	{ n = "Studio local", c = 600, z = 17, p = 8 },
+	{ n = "Studio pro", c = 2500, z = 24, p = 16 },
+	{ n = "Studio légendaire", c = 9000, z = 32, p = 26 },
+}
+-- s = vitesse du trait (mini-jeu)
+Data.PRODS = {
+	{ n = "Toi-même", c = 0, s = 110, p = 0 },
+	{ n = "Beatmaker du coin", c = 800, s = 90, p = 8 },
+	{ n = "Producteur reconnu", c = 4000, s = 70, p = 16 },
+	{ n = "Producteur star", c = 15000, s = 55, p = 28 },
+}
+
+Data.W1 = {
+	"Minuit", "Béton", "Satellite", "Rêves", "Plan B", "Sirène", "Mirage", "Vitesse", "Fumée", "Bleu nuit",
+	"Diamant", "Boomerang", "Dernier métro", "Pluie d'or", "Néons", "Comète", "Vertige", "Lumière", "Rodéo",
+	"Kilomètres", "Papillon", "Orage", "Sans toi", "Velours", "Ascenseur", "Clair de lune", "Feu rouge",
+	"Météo", "Miroir", "Zéro",
+}
+Data.W2 = { "", "", "", " 2", " (Remix)", " de nuit", " sur la ville", " pour toi", " en or", " à 200" }
+Data.AL = {
+	"Chroniques", "Après minuit", "Monde réel", "Cicatrices", "Horizon", "Phénix", "Haute couture", "Saison 2",
+	"Lumière noire", "Rêve éveillé", "Altitude", "Les années folles", "Sous pression", "Nouvelle ère",
+	"Mosaïque", "Tropiques", "Cartes postales", "Indigo",
+}
+Data.NPCN = {
+	"Lunaé", "Kavo", "Mira Sol", "Noxa", "Big Sato", "Elya B", "Dario Vell", "Sabri K", "Jade Orion", "Wavy Tom",
+	"Lina Rosso", "Tekno Fils", "Coco Vega", "Raph Delta", "Inès Moon", "Zed Kai", "Yaro", "Maya Lune",
+	"Ozzie Gold", "Soka", "Nilo", "Vesper", "Ayla", "Kenzo Ray", "Tiwa Lane", "Bruno Sky", "Aiko Mei",
+	"Rafa Cruz", "Selin", "Omari J", "Dahlia", "Juno Park", "Leo Marquez", "Nadia Fé", "Kito", "Saya",
+	"Mateo Luz", "Amani", "Ricky Volt", "Zoé Prism", "Haru", "Kimi Blu",
+}
+Data.VENUES = {
+	{ n = "Clubs", cap = 300, d = 10, c = 3000, min = 400, p = 15 },
+	{ n = "Salles", cap = 2500, d = 15, c = 30000, min = 6000, p = 35 },
+	{ n = "Arènes", cap = 12000, d = 20, c = 300000, min = 80000, p = 70 },
+	{ n = "Stades", cap = 50000, d = 12, c = 1500000, min = 500000, p = 110 },
+}
+-- m = multiplicateur du prix du billet, d = multiplicateur de la demande
+Data.PRICES = { { n = "Bas", m = 0.7, d = 1.35 }, { n = "Normal", m = 1, d = 1 }, { n = "Élevé", m = 1.45, d = 0.62 } }
+Data.LABELS = {
+	indie = { "Nuit Blanche Records", "Orbite Music", "Maison Ventura", "Petit Bain Records" },
+	mid = { "Cobalt Sound", "Rivage Music", "Hexa Records" },
+	major = { "Atlas Music Group", "Sonora Global", "Empire Delta" },
+}
+Data.MERCH = {
+	{ k = "tee", n = "T-shirt", c = 8, p = 25, r = 0.002 },
+	{ k = "hood", n = "Sweat à capuche", c = 20, p = 55, r = 0.0008 },
+	{ k = "post", n = "Poster", c = 2, p = 12, r = 0.0015 },
+}
+
+---------------------------------------------------------------- formules
+function Data.year(w)
+	return math.ceil(w / 52)
+end
+function Data.woy(w)
+	return ((w - 1) % 52) + 1
+end
+function Data.fcost(p)
+	return math.round(400 * (p / 10) ^ 2 / 100) * 100
+end
+-- draft = { g, st, pr } (st et pr commencent à 1), featP = popularité de l'invité ou nil
+function Data.pot(skill, mainGenre, draft, featP)
+	local v = 30 + skill * 0.4 + Data.STUDIOS[draft.st].p + Data.PRODS[draft.pr].p
+		+ (draft.g == mainGenre and 3 or 0) + (featP and featP / 12 or 0)
+	return math.min(100, math.round(v))
+end
+function Data.cost(draft, featP)
+	return Data.STUDIOS[draft.st].c + Data.PRODS[draft.pr].c + (featP and Data.fcost(featP) or 0)
+end
+function Data.costs(fans, skill)
+	return {
+		gig = { e = 35 },
+		promo = { e = 15, m = 300 + math.round(fans * 0.01) },
+		train = { e = 25, m = 300 + skill * 15 },
+	}
+end
+
+---------------------------------------------------------------- texte
+-- Tronque une chaîne UTF-8 à n caractères.
+function Data.clip(s, n)
+	local len = utf8.len(s)
+	if not len then
+		return ""
+	end
+	if len <= n then
+		return s
+	end
+	return string.sub(s, 1, utf8.offset(s, n + 1) - 1)
+end
+
+-- 1234567 -> "1 234 567"
+function Data.int(n)
+	n = math.round(n or 0)
+	local s = string.format("%d", math.abs(n))
+	local out = s:reverse():gsub("(%d%d%d)", "%1 "):reverse()
+	out = out:gsub("^ ", "")
+	return (n < 0 and "-" or "") .. out
+end
+
+-- 12345 -> "12,3 k"
+function Data.fmt(n)
+	n = math.round(n or 0)
+	local a = math.abs(n)
+	if a < 1000 then
+		return string.format("%d", n)
+	end
+	local div, suf = 1e3, " k"
+	if a >= 1e9 then
+		div, suf = 1e9, " Md"
+	elseif a >= 1e6 then
+		div, suf = 1e6, " M"
+	end
+	local v = math.round(a / div * 10) / 10
+	local s
+	if v == math.floor(v) then
+		s = string.format("%d", v)
+	else
+		s = (string.format("%.1f", v):gsub("%.", ","))
+	end
+	return (n < 0 and "-" or "") .. s .. suf
+end
+
+function Data.eur(n)
+	n = n or 0
+	local a = math.abs(n)
+	return (n < 0 and "-" or "") .. (a < 10000 and Data.int(a) or Data.fmt(a)) .. " €"
+end
+
+return Data
+]]></ProtectedString></Properties></Item>
+</Item>
+</Item>
+<Item class="ServerScriptService" referent="RBX00000008"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000007"><Properties><string name="Name">Platine</string></Properties><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">Engine</string><ProtectedString name="Source"><![CDATA[-- Platine : moteur de jeu. Toute la simulation tourne côté serveur.
+-- Un état S par joueur ; C contient les charts calculés (non sauvegardés).
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local D = require(ReplicatedStorage:WaitForChild("Platine"):WaitForChild("Data"))
+
+local Engine = {}
+local RK, RN, CAP = D.RK, D.RN, D.CAP
+local RNG = Random.new()
+
+---------------------------------------------------------------- outils
+local function rnd(a, b)
+	return a + RNG:NextNumber() * (b - a)
+end
+local function pick(t)
+	return t[RNG:NextInteger(1, #t)]
+end
+local function uid()
+	return (string.gsub(HttpService:GenerateGUID(false), "-", "")):sub(1, 10)
+end
+local function wpick(a, f)
+	local ws, total = {}, 0
+	for i, x in a do
+		ws[i] = math.max(0, f(x))
+		total += ws[i]
+	end
+	local t = total * RNG:NextNumber()
+	for i, x in a do
+		t -= ws[i]
+		if t <= 0 then
+			return x
+		end
+	end
+	return a[#a]
+end
+local function filter(t, f)
+	local r = {}
+	for _, x in t do
+		if f(x) then
+			table.insert(r, x)
+		end
+	end
+	return r
+end
+local function slice(t, n)
+	local r = {}
+	for i = 1, math.min(n, #t) do
+		r[i] = t[i]
+	end
+	return r
+end
+local function sortBy(t, f)
+	table.sort(t, function(x, y)
+		return f(x) > f(y)
+	end)
+	return t
+end
+local function has(t, v)
+	return table.find(t, v) ~= nil
+end
+
+local SHARE = {}
+for _, h in RK do
+	local t = {}
+	for _, k in RK do
+		t[k] = (k == h) and 0.6 or 0.1
+	end
+	SHARE[h] = t
+end
+
+local function fans(S)
+	local s = 0
+	for _, k in RK do
+		s += S.fansR[k] or 0
+	end
+	return s
+end
+Engine.fans = fans
+
+local function addFans(S, k, n)
+	S.fansR[k] += n * math.max(0, 1 - S.fansR[k] / CAP[k])
+end
+local function findBy(t, id)
+	for _, x in t do
+		if x.id == id then
+			return x
+		end
+	end
+	return nil
+end
+local function anyOut(S)
+	for _, s in S.songs do
+		if s.out then
+			return true
+		end
+	end
+	return false
+end
+local function inAlbums(S)
+	local set = {}
+	for _, a in S.albums do
+		for _, id in a.tr do
+			set[id] = true
+		end
+	end
+	return set
+end
+
+---------------------------------------------------------------- monde PNJ
+local function npcSong(S, age)
+	local a = wpick(S.arts, function(x)
+		return x.p
+	end)
+	return {
+		id = "s" .. uid(), t = pick(D.W1) .. pick(D.W2), ai = a.id, an = a.n, g = a.g, r = a.r,
+		pk = 15e3 * (a.p / 10) ^ 2.2 * rnd(0.4, 1.5), age = age, d = rnd(0.8, 0.93), wk = 0,
+	}
+end
+local function npcAlb(S, age)
+	local a = wpick(S.arts, function(x)
+		return x.p
+	end)
+	return {
+		id = "a" .. uid(), t = pick(D.AL), ai = a.id, an = a.n, g = a.g,
+		pk = 300 * (a.p / 10) ^ 2 * rnd(0.4, 1.5), age = age, d = rnd(0.88, 0.96), wk = 0,
+	}
+end
+local function ramp(a)
+	if a == 0 then
+		return 0.5
+	elseif a == 1 then
+		return 0.85
+	end
+	return 1
+end
+local function npcVals(S)
+	for _, n in S.ns do
+		n.w = n.pk * ramp(n.age) * n.d ^ math.max(0, n.age - 1) * rnd(0.92, 1.08)
+		n.s = n.w / rnd(250, 700)
+		n.ra = n.w * rnd(0.3, 1.3)
+		n.pts = n.w + n.s * 80 + n.ra * 0.3
+	end
+	for _, n in S.na do
+		n.u = n.pk * ramp(n.age) * n.d ^ math.max(0, n.age - 1) * rnd(0.92, 1.08)
+	end
+end
+
+function Engine.new(name, genre, home)
+	local fansR = {}
+	for _, k in RK do
+		fansR[k] = (k == home) and 45 or 1
+	end
+	local arts = {}
+	for _, n in D.NPCN do
+		table.insert(arts, {
+			id = "p" .. uid(), n = n, g = pick(D.GENRES), r = pick(RK),
+			p = math.round(math.exp(rnd(math.log(15), math.log(100)))),
+		})
+	end
+	local S = {
+		v = 1, artist = name, genre = genre, home = home, week = 1, money = 3000, fansR = fansR,
+		hype = 10, energy = 100, skill = 20, songs = {}, albums = {}, arts = arts, ns = {}, na = {},
+		offers = {}, tours = {}, merch = {}, awards = {}, years = {}, ye = { y = 1, s = {}, a = {} },
+		hist = {}, log = { "Bienvenue ! Enregistre ton premier son au studio." }, ach = {},
+	}
+	for _ = 1, 170 do
+		table.insert(S.ns, npcSong(S, math.floor(rnd(0, 22))))
+	end
+	for _ = 1, 230 do
+		table.insert(S.na, npcAlb(S, math.floor(rnd(0, 60))))
+	end
+	npcVals(S)
+	return S
+end
+
+-- Remet d'aplomb une sauvegarde chargée (tables vides relues comme tableaux, etc.).
+function Engine.fix(S)
+	for _, k in { "songs", "albums", "arts", "ns", "na", "offers", "tours", "awards", "hist", "log" } do
+		S[k] = S[k] or {}
+	end
+	for _, k in { "merch", "years", "ach" } do
+		S[k] = S[k] or {}
+	end
+	S.ye = S.ye or { y = 1, s = {}, a = {} }
+	S.ye.s = S.ye.s or {}
+	S.ye.a = S.ye.a or {}
+	for _, k in RK do
+		S.fansR[k] = S.fansR[k] or 0
+	end
+	return S
+end
+
+---------------------------------------------------------------- charts
+local function top(arr, f, n)
+	local copy = table.clone(arr)
+	sortBy(copy, f)
+	local r = {}
+	for i = 1, math.min(n, #copy) do
+		local x = copy[i]
+		r[i] = { o = x.o, t = x.t, a = x.a, me = x.me, g = x.g, pos = x.pos, rp = i, val = f(x) }
+	end
+	return r
+end
+
+function Engine.charts(S, weekly)
+	local F = math.max(1, fans(S))
+	local sh = {}
+	for _, k in RK do
+		sh[k] = (S.fansR[k] or 0) / F
+	end
+	local so, al = {}, {}
+	for _, n in S.ns do
+		table.insert(so, { o = n, t = n.t, a = n.an, sh = SHARE[n.r], g = n.g, me = false })
+	end
+	for _, s in S.songs do
+		if s.out and (s.w or 0) > 0 then
+			local t = s.t .. (s.feat and (" (feat. " .. s.feat .. ")") or "")
+			table.insert(so, { o = s, t = t, a = S.artist, sh = sh, g = s.genre, me = true })
+		end
+	end
+	for _, n in S.na do
+		table.insert(al, { o = n, t = n.t, a = n.an, me = false, v = n.u })
+	end
+	for _, a in S.albums do
+		if (a.u or 0) > 0 then
+			table.insert(al, { o = a, t = a.t, a = S.artist, me = true, ty = a.ty, v = a.u })
+		end
+	end
+	sortBy(so, function(r)
+		return r.o.pts or 0
+	end)
+	sortBy(al, function(r)
+		return r.v or 0
+	end)
+	for i, r in so do
+		r.pos = i
+	end
+	for i, r in al do
+		r.pos = i
+	end
+
+	if weekly then
+		for i, r in so do
+			local o = r.o
+			o.lp0 = o.lp
+			o.lp = (i <= 100) and i or nil
+			if o.lp then
+				o.wk = (o.wk or 0) + 1
+				o.pp = math.min(o.pp or 999, i)
+				if r.me then
+					S.best = math.min(S.best or 999, i)
+				end
+			end
+		end
+		for i, r in al do
+			local o = r.o
+			o.lp0 = o.lp
+			o.lp = (i <= 200) and i or nil
+			if o.lp then
+				o.wk = (o.wk or 0) + 1
+				o.pp = math.min(o.pp or 999, i)
+				if r.me then
+					S.bestA = math.min(S.bestA or 999, i)
+				end
+			end
+		end
+	end
+
+	local reg = {}
+	for _, k in RK do
+		reg[k] = top(so, function(r)
+			return (r.o.pts or 0) * r.sh[k]
+		end, 20)
+	end
+	return {
+		hot = slice(so, 100),
+		alb = slice(al, 200),
+		reg = reg,
+		str = top(so, function(r)
+			return r.o.w or 0
+		end, 25),
+		sal = top(so, function(r)
+			return r.o.s or 0
+		end, 25),
+		rad = top(so, function(r)
+			return r.o.ra or 0
+		end, 25),
+		mine = filter(so, function(r)
+			return r.me
+		end),
+		mineA = filter(al, function(r)
+			return r.me
+		end),
+	}
+end
+
+---------------------------------------------------------------- semaine
+local function merchItems(S)
+	local t = {}
+	for _, m in D.MERCH do
+		table.insert(t, m)
+	end
+	for _, a in S.albums do
+		table.insert(t, { k = "vin:" .. a.id, n = "Vinyle « " .. a.t .. " »", c = 12, p = 32, r = 0.0012, alb = a.id })
+		table.insert(t, { k = "cd:" .. a.id, n = "CD « " .. a.t .. " »", c = 3, p = 14, r = 0.0012, alb = a.id })
+	end
+	return t
+end
+
+local TIERS = {
+	indie = { a = { 1, 2.5 }, cut = 0.5, mult = 1.15, radio = 0.6, hyp = 2, dur = 52 },
+	mid = { a = { 1.5, 3 }, cut = 0.65, mult = 1.25, radio = 1, hyp = 3, dur = 78 },
+	major = { a = { 2, 4 }, cut = 0.8, mult = 1.4, radio = 1.6, hyp = 5, dur = 104 },
+}
+local function makeOffer(S, F)
+	local tier = (F >= 150e3 and "major") or (F >= 20e3 and "mid") or "indie"
+	local T = TIERS[tier]
+	return {
+		id = uid(), n = pick(D.LABELS[tier]), tier = tier,
+		adv = math.round(F * rnd(T.a[1], T.a[2]) / 100) * 100,
+		cut = T.cut, mult = T.mult, radio = T.radio, hyp = T.hyp, dur = T.dur, exp = S.week + 4,
+	}
+end
+
+local EVENTS = {
+	function(S)
+		S.hype = math.min(100, S.hype + 15)
+		return "Un créateur de contenu utilise ton son : +15 hype."
+	end,
+	function(S)
+		local m = math.max(0, math.min(S.money, 150 + S.week * 10))
+		S.money -= m
+		return "Ton ordi a lâché. Réparation : -" .. D.eur(m) .. "."
+	end,
+	function(S)
+		local f = math.round(30 + fans(S) * 0.04)
+		addFans(S, S.home, f)
+		return "Passage à la radio : +" .. D.fmt(f) .. " fans."
+	end,
+	function(S)
+		S.energy = math.max(0, S.energy - 30)
+		return "Grosse grippe : -30 énergie."
+	end,
+	function(S)
+		local m = math.round(200 + fans(S) * 0.15)
+		S.money += m
+		return "Ton son est placé dans une pub : +" .. D.eur(m) .. "."
+	end,
+	function(S)
+		local big = filter(S.arts, function(x)
+			return x.p > 30
+		end)
+		if #big == 0 then
+			S.hype = math.min(100, S.hype + 10)
+			return "Une star repartage ton son : +10 hype."
+		end
+		local a = wpick(big, function(x)
+			return x.p
+		end)
+		local m = math.round(500 + a.p * a.p * 4)
+		local f = math.round(a.p * a.p * 1.5)
+		S.money += m
+		addFans(S, a.r, f)
+		return string.format("%s t'invite en featuring : +%s et +%s fans (%s).", a.n, D.eur(m), D.fmt(f), RN[a.r])
+	end,
+}
+
+local function closeYear(S, y, msgs)
+	local so, al = {}, {}
+	for _, v in S.ye.s do
+		table.insert(so, v)
+	end
+	for _, v in S.ye.a do
+		table.insert(al, v)
+	end
+	so = slice(sortBy(so, function(r)
+		return r.v
+	end), 50)
+	al = slice(sortBy(al, function(r)
+		return r.v
+	end), 25)
+	S.years[tostring(y)] = { s = so, a = al }
+	local ks = {}
+	for k in S.years do
+		table.insert(ks, tonumber(k))
+	end
+	table.sort(ks)
+	while #ks > 3 do
+		S.years[tostring(table.remove(ks, 1))] = nil
+	end
+	S.ye = { y = y + 1, s = {}, a = {} }
+	local me
+	for i, r in so do
+		if r.me then
+			me = i
+			break
+		end
+	end
+	if me then
+		table.insert(msgs, string.format("Bilan de l'an %d : ton meilleur titre finit n°%d de l'année.", y, me))
+	else
+		table.insert(msgs, string.format("Bilan de l'an %d publié dans les Charts.", y))
+	end
+end
+
+local function ceremony(S, y)
+	local Y = S.years[tostring(y)]
+	Y.aw = true
+	local cats = {}
+	local myQ = 0
+	for _, s in S.songs do
+		if s.out then
+			myQ = math.max(myQ, s.q)
+		end
+	end
+	myQ /= 70
+	local function vote(noms)
+		local items = {}
+		for i, n in noms do
+			table.insert(items, { i = i, n = n })
+		end
+		return wpick(items, function(x)
+			return (x.n.v or 0) ^ 1.2 * (x.n.me and myQ or rnd(0.7, 1.3))
+		end).i
+	end
+	local function add(name, noms)
+		if #noms < 2 then
+			return
+		end
+		local list = {}
+		for _, x in noms do
+			table.insert(list, { t = x.t, a = x.a or "", me = x.me == true, v = x.v })
+		end
+		table.insert(cats, { n = name, noms = list, win = vote(list) })
+	end
+	local function byArtist(rows)
+		local by, list = {}, {}
+		for _, r in rows do
+			if not by[r.a] then
+				by[r.a] = { t = r.a, a = "", v = 0, me = r.me }
+				table.insert(list, by[r.a])
+			end
+			by[r.a].v += r.v
+		end
+		return by, sortBy(list, function(x)
+			return x.v
+		end)
+	end
+	add("Chanson de l'année", slice(Y.s, 5))
+	add("Album de l'année", slice(Y.a, 5))
+	local by, byList = byArtist(Y.s)
+	add("Artiste de l'année", slice(byList, 5))
+	local _, genreList = byArtist(filter(Y.s, function(r)
+		return r.g == S.genre
+	end))
+	add("Meilleur artiste " .. S.genre, slice(genreList, 5))
+	local mine = by[S.artist]
+	if mine and #S.awards == 0 and y <= 2 then
+		local low = filter(S.arts, function(a)
+			return a.p < 45
+		end)
+		for i = #low, 2, -1 do
+			local j = RNG:NextInteger(1, i)
+			low[i], low[j] = low[j], low[i]
+		end
+		local noms = { { t = S.artist, a = "", v = mine.v, me = true } }
+		for i = 1, math.min(4, #low) do
+			table.insert(noms, { t = low[i].n, a = "", v = mine.v * rnd(0.5, 1.4), me = false })
+		end
+		add("Révélation de l'année", noms)
+	end
+	local won = 0
+	for _, c in cats do
+		if c.noms[c.win].me then
+			won += 1
+			table.insert(S.awards, { y = y, c = c.n })
+		end
+	end
+	if won > 0 then
+		for _, k in RK do
+			addFans(S, k, S.fansR[k] * 0.08 * won)
+		end
+		S.hype = math.min(100, S.hype + 25 * won)
+	end
+	S.cer = { y = y, cats = cats, seen = false, won = won }
+end
+
+function Engine.nextWeek(S)
+	local W, F0, m0, msgs, lab = S.week, fans(S), S.money, {}, S.label
+	local F = math.max(1, F0)
+	local sh = {}
+	for _, k in RK do
+		sh[k] = S.fansR[k] / F
+	end
+
+	-- monde PNJ
+	for _, n in S.ns do
+		n.age += 1
+	end
+	for _, n in S.na do
+		n.age += 1
+	end
+	npcVals(S)
+	S.ns = filter(S.ns, function(n)
+		return n.w > 3000 or n.lp ~= nil
+	end)
+	while #S.ns < 170 do
+		table.insert(S.ns, npcSong(S, 0))
+	end
+	for _ = 1, 4 do
+		table.insert(S.ns, npcSong(S, 0))
+	end
+	S.na = filter(S.na, function(n)
+		return n.u > 80 or n.lp ~= nil
+	end)
+	while #S.na < 230 do
+		table.insert(S.na, npcAlb(S, 0))
+	end
+	for _ = 1, 3 do
+		table.insert(S.na, npcAlb(S, 0))
+	end
+	npcVals(S)
+	for _, a in S.arts do
+		a.p = math.max(10, math.min(100, a.p + rnd(-0.6, 0.6)))
+	end
+
+	-- tes sons
+	local str, sal = 0, 0
+	for _, s in S.songs do
+		if not s.out then
+			continue
+		end
+		local age = W - s.rel
+		local decay = (s.q >= 80 and 0.9 or 0.84) ^ age
+		local vir = (s.vir and age < 5) and 3 or 1
+		local deep = s.single and 1 or 0.35
+		local fm = ((s.fp or 0) > 0) and (1 + s.fp / 150) or 1
+		s.w = (s.q / 100) ^ 1.3 * (3 * F ^ 0.9 + 4000) * (0.6 + S.hype / 60) * decay * vir * deep * fm
+			* (lab and lab.mult or 1) * (s.genre == S.genre and 1.08 or 1) * rnd(0.88, 1.12)
+		s.s = s.w / 500 * (1 + S.hype / 100)
+		s.ra = s.w * (lab and lab.radio or 0.15) * rnd(0.8, 1.2)
+		s.pts = s.w + s.s * 80 + s.ra * 0.3
+		s.tot = (s.tot or 0) + s.w
+		str += s.w
+		sal += s.s
+		local g = s.w / 50 * (s.q / 100)
+		for _, k in RK do
+			local part = sh[k]
+			if s.fr then
+				part = sh[k] * 0.7 + (k == s.fr and 0.3 or 0)
+			end
+			addFans(S, k, g * part)
+		end
+	end
+	for _, k in RK do
+		S.fansR[k] *= 0.996
+	end
+
+	-- merch
+	local phys, mrev = {}, 0
+	for _, it in merchItems(S) do
+		local m = S.merch[it.k]
+		if not m or m.st <= 0 then
+			continue
+		end
+		local al = it.alb and findBy(S.albums, it.alb)
+		local d = F * it.r * (0.5 + S.hype / 100) * (S.tour and 1.8 or 1) * rnd(0.8, 1.2)
+		if al then
+			d *= 0.25 + 0.75 * 0.88 ^ (W - al.rel)
+		end
+		local sold = math.min(m.st, math.floor(d))
+		m.st -= sold
+		m.so = (m.so or 0) + sold
+		mrev += sold * it.p
+		if al then
+			phys[al.id] = (phys[al.id] or 0) + sold
+		end
+	end
+
+	-- albums
+	for _, a in S.albums do
+		local ws, ss = 0, 0
+		for _, s in S.songs do
+			if has(a.tr, s.id) then
+				ws += s.w or 0
+				ss += s.s or 0
+			end
+		end
+		a.u = ws / 120 + ss / 2 + (phys[a.id] or 0)
+		a.tot = (a.tot or 0) + a.u
+	end
+	local gross = str * 0.004 + sal * 0.9
+	S.money += gross * (1 - (lab and lab.cut or 0)) + mrev
+
+	-- tournée
+	if S.tour then
+		local t = S.tour
+		local n = math.min(4, t.left)
+		local pf = D.PRICES[t.p]
+		local per = math.min(t.cap, S.fansR[t.r] * 0.05 * (0.6 + S.hype / 100) * pf.d * rnd(0.85, 1.15))
+		local sold = math.round(per * n)
+		t.sold += sold
+		t.rev += sold * t.price
+		S.money += sold * t.price
+		addFans(S, t.r, sold * 0.12)
+		t.left -= n
+		S.hype = math.min(100, S.hype + 3)
+		if t.left <= 0 then
+			table.insert(msgs, string.format("Tournée %s terminée en %s : %s billets, %s.", t.v, RN[t.r], D.int(t.sold), D.eur(t.rev)))
+			local done = table.clone(t)
+			done.fin = W
+			table.insert(S.tours, 1, done)
+			while #S.tours > 5 do
+				table.remove(S.tours)
+			end
+			S.tour = nil
+			S.ach.tour = 1
+		end
+	end
+
+	-- label
+	if lab then
+		S.hype = math.min(100, S.hype + lab.hyp)
+		if W >= lab.fin then
+			table.insert(msgs, "Ton contrat avec " .. lab.n .. " est terminé. Tu es de nouveau indépendant.")
+			S.label = nil
+		end
+	end
+	S.offers = filter(S.offers, function(o)
+		return o.exp > W
+	end)
+	if not S.label and F >= 1500 and #S.offers < 3 and RNG:NextNumber() < 0.2 then
+		local o = makeOffer(S, F)
+		table.insert(S.offers, o)
+		table.insert(msgs, o.n .. " te propose un contrat. Va voir dans Business.")
+	end
+	S.hype = math.max(0, S.hype * 0.82)
+	if S.tour then
+		S.energy = math.min(30, S.energy + 50)
+	else
+		S.energy = math.min(100, S.energy + 50)
+	end
+
+	-- charts et fin d'année
+	local C = Engine.charts(S, true)
+	for _, r in C.hot do
+		local k = r.o.id
+		local e = S.ye.s[k]
+		S.ye.s[k] = { t = r.t, a = r.a, v = (e and e.v or 0) + (r.o.pts or 0), me = r.me, g = r.g }
+	end
+	for _, r in C.alb do
+		local k = r.o.id
+		local e = S.ye.a[k]
+		S.ye.a[k] = { t = r.t, a = r.a, v = (e and e.v or 0) + (r.v or 0), me = r.me }
+	end
+	if D.woy(W) == 52 then
+		closeYear(S, D.year(W), msgs)
+	end
+	local prev = S.years[tostring(D.year(W) - 1)]
+	if D.woy(W) == 6 and prev and not prev.aw then
+		ceremony(S, D.year(W) - 1)
+	end
+	if RNG:NextNumber() < 0.28 then
+		table.insert(msgs, pick(EVENTS)(S))
+	end
+	local best = C.mine[1]
+	if best then
+		if best.pos <= 100 then
+			table.insert(msgs, 1, string.format("« %s » est n°%d au Hot 100.", best.t, best.pos))
+		else
+			table.insert(msgs, 1, string.format("« %s » n'est pas encore dans le Hot 100.", best.t))
+		end
+	end
+	local bestA = C.mineA[1]
+	if bestA and bestA.pos <= 200 then
+		table.insert(msgs, string.format("« %s » est n°%d au Top 200 albums.", bestA.t, bestA.pos))
+	end
+	local B, BA, FF = S.best or 1e9, S.bestA or 1e9, fans(S)
+	for _, c in {
+		{ "t100", B <= 100, "Première entrée au Hot 100 !" },
+		{ "t40", B <= 40, "Top 40 du Hot 100 !" },
+		{ "t10", B <= 10, "Top 10 ! Tout le monde parle de toi." },
+		{ "n1", B == 1, "NUMÉRO 1 AU HOT 100 !" },
+		{ "a1", BA == 1, "Ton album est n°1 du Top 200 !" },
+		{ "f10k", FF >= 1e4, "10 000 fans !" },
+		{ "f100k", FF >= 1e5, "100 000 fans !" },
+		{ "f1m", FF >= 1e6, "Un million de fans !" },
+	} do
+		if c[2] and not S.ach[c[1]] then
+			S.ach[c[1]] = 1
+			table.insert(msgs, c[3])
+		end
+	end
+	S.last = { week = W, streams = str, money = S.money - m0, fans = fans(S) - F0 }
+	table.insert(S.hist, math.round(str))
+	if #S.hist > 24 then
+		table.remove(S.hist, 1)
+	end
+	S.log = (#msgs > 0) and msgs or { "Semaine calme." }
+	S.week += 1
+
+	if #S.songs > 80 then
+		local keep = inAlbums(S)
+		local n, out = #S.songs, {}
+		for i, s in S.songs do
+			if not s.out or keep[s.id] or i > n - 80 then
+				table.insert(out, s)
+			end
+		end
+		S.songs = out
+	end
+	return C
+end
+
+---------------------------------------------------------------- actions
+-- Chaque action renvoie (message, réussite).
+function Engine.act(S, k)
+	local F = fans(S)
+	local c = D.costs(F, S.skill)[k]
+	if not c then
+		return "Action inconnue.", false
+	end
+	if k == "gig" and S.tour then
+		return "Tu es déjà en tournée.", false
+	end
+	if S.energy < c.e then
+		return "Trop fatigué. Passe à la semaine suivante pour récupérer.", false
+	end
+	if c.m and S.money < c.m then
+		return "Pas assez d'argent.", false
+	end
+	local msg
+	if k == "gig" then
+		if not anyOut(S) then
+			return "Sors au moins un son avant de faire un concert.", false
+		end
+		local pay = math.round(120 + S.fansR[S.home] * 0.5 * rnd(0.8, 1.2))
+		local g = math.round(10 + F * 0.02 + S.hype * 0.6)
+		S.money += pay
+		addFans(S, S.home, g)
+		S.hype = math.min(100, S.hype + 4)
+		msg = "Concert : +" .. D.eur(pay) .. " et +" .. D.fmt(g) .. " fans"
+	elseif k == "promo" then
+		S.money -= c.m
+		S.hype = math.min(100, S.hype + 16)
+		msg = "Campagne sur les réseaux : la hype monte."
+	else
+		S.money -= c.m
+		S.skill = math.min(100, S.skill + 4)
+		msg = "Séance de travail : +4 talent."
+	end
+	S.energy -= c.e
+	return msg, true
+end
+
+function Engine.featA(S)
+	local copy = table.clone(S.arts)
+	sortBy(copy, function(a)
+		return a.p
+	end)
+	return slice(copy, 10)
+end
+
+-- d = { t, g, th, st, pr, ft }, accs = précisions des 4 prises (0.1 à 1)
+function Engine.record(S, d, accs)
+	if not table.find(D.GENRES, d.g) or not table.find(D.THEMES, d.th) then
+		return "Choix invalide.", false
+	end
+	if not D.STUDIOS[d.st] or not D.PRODS[d.pr] then
+		return "Choix invalide.", false
+	end
+	local f
+	if d.ft then
+		f = findBy(Engine.featA(S), d.ft)
+		if not f then
+			return "Cet artiste n'est plus disponible pour un featuring.", false
+		end
+	end
+	local featP = f and f.p or nil
+	local c = D.cost(d, featP)
+	if S.money < c then
+		return "Pas assez d'argent.", false
+	end
+	local sum, n = 0, 0
+	for _, a in accs do
+		if type(a) == "number" and a == a then
+			sum += math.clamp(a, 0.1, 1)
+			n += 1
+		end
+	end
+	if n ~= 4 then
+		return "Session invalide.", false
+	end
+	local acc = sum / n
+	local q = math.max(5, math.min(100, math.round(D.pot(S.skill, S.genre, d, featP) * (0.55 + 0.45 * acc) + rnd(-2, 2))))
+	S.money -= c
+	table.insert(S.songs, {
+		id = "m" .. uid(), t = d.t, genre = d.g, th = d.th, q = q, out = false, single = true,
+		feat = f and f.n or nil, fp = f and f.p or 0, fr = f and f.r or nil, tot = 0, w = 0, wk = 0,
+	})
+	return string.format("« %s » enregistré. Qualité %d/100.", d.t, q), true
+end
+
+local function releaseSong(S, s, single)
+	s.out = true
+	s.rel = S.week
+	s.single = single
+	s.w = 0
+	s.tot = 0
+	s.vir = single and s.q >= 75 and RNG:NextNumber() < (s.q - 70) / 100
+end
+
+function Engine.release(S, id)
+	local s = findBy(S.songs, id)
+	if not s or s.out then
+		return "Ce son n'est pas disponible.", false
+	end
+	releaseSong(S, s, true)
+	return string.format("« %s » sort cette semaine. Résultats à la semaine suivante.", s.t), true
+end
+
+function Engine.project(S, title, ids)
+	local inAlb, chosen, seen = inAlbums(S), {}, {}
+	for _, id in ids do
+		if type(id) == "string" and not seen[id] and not inAlb[id] then
+			local s = findBy(S.songs, id)
+			if s then
+				seen[id] = true
+				table.insert(chosen, s)
+			end
+		end
+	end
+	if #chosen < 3 then
+		return "Choisis au moins 3 titres.", false
+	end
+	local tr, qs = {}, 0
+	for _, s in chosen do
+		if not s.out then
+			releaseSong(S, s, false)
+		end
+		table.insert(tr, s.id)
+		qs += s.q
+	end
+	local ty = (#tr >= 7) and "Album" or "EP"
+	local a = { id = "b" .. uid(), t = title, ty = ty, tr = tr, q = math.round(qs / #tr), rel = S.week, u = 0, tot = 0, wk = 0 }
+	table.insert(S.albums, a)
+	S.hype = math.min(100, S.hype + (ty == "Album" and 20 or 10))
+	S.ach.alb = 1
+	return string.format("%s « %s » sorti ! Pense au vinyle et au CD dans Business.", ty, a.t), true
+end
+
+function Engine.breakCost(S)
+	local L = S.label
+	if not L then
+		return 0
+	end
+	return math.max(0, math.round(L.adv * (L.fin - S.week) / L.dur * 1.2))
+end
+
+function Engine.sign(S, id)
+	if S.label then
+		return "Tu es déjà sous contrat.", false
+	end
+	local o = findBy(S.offers, id)
+	if not o then
+		return "Cette offre a expiré.", false
+	end
+	local L = table.clone(o)
+	L.fin = S.week + o.dur
+	S.label = L
+	S.money += o.adv
+	S.offers = {}
+	S.ach.label = 1
+	return "Signé chez " .. o.n .. " !", true
+end
+
+function Engine.breakLabel(S)
+	if not S.label then
+		return "Tu n'as pas de contrat.", false
+	end
+	local c = Engine.breakCost(S)
+	if S.money < c then
+		return "Pas assez d'argent pour rompre.", false
+	end
+	S.money -= c
+	S.label = nil
+	return "Contrat rompu. Tu es de nouveau indépendant.", true
+end
+
+function Engine.startTour(S, r, v, p)
+	if S.tour then
+		return "Tu es déjà en tournée.", false
+	end
+	local V, P = D.VENUES[v], D.PRICES[p]
+	if not RN[r] or not V or not P then
+		return "Choix invalide.", false
+	end
+	if S.fansR[r] < V.min then
+		return "Pas assez de fans dans cette région.", false
+	end
+	if S.money < V.c then
+		return "Pas assez d'argent.", false
+	end
+	S.money -= V.c
+	S.tour = { v = V.n, r = r, cap = V.cap, left = V.d, price = math.round(V.p * P.m), p = p, sold = 0, rev = 0 }
+	S.energy = math.min(S.energy, 30)
+	return string.format("Tournée %s lancée en %s !", V.n, RN[r]), true
+end
+
+function Engine.buyMerch(S, k, n)
+	if n ~= 100 and n ~= 1000 then
+		return "Quantité invalide.", false
+	end
+	local it
+	for _, x in merchItems(S) do
+		if x.k == k then
+			it = x
+		end
+	end
+	if not it then
+		return "Article introuvable.", false
+	end
+	if S.money < it.c * n then
+		return "Pas assez d'argent.", false
+	end
+	S.money -= it.c * n
+	local m = S.merch[k] or { st = 0, so = 0 }
+	m.st += n
+	S.merch[k] = m
+	return string.format("+%d %s en stock.", n, it.n), true
+end
+
+---------------------------------------------------------------- vues pour le client
+function Engine.snapshot(S, C)
+	local inAlb = inAlbums(S)
+	local songs = {}
+	for _, s in S.songs do
+		table.insert(songs, {
+			id = s.id, t = s.t, genre = s.genre, th = s.th, q = s.q, out = s.out == true, single = s.single == true,
+			feat = s.feat, rel = s.rel, pp = s.pp, wk = s.wk or 0, tot = s.tot or 0, inAlb = inAlb[s.id] == true,
+		})
+	end
+	local albums = {}
+	for _, a in S.albums do
+		table.insert(albums, { id = a.id, t = a.t, ty = a.ty, n = #a.tr, q = a.q, rel = a.rel, pp = a.pp, tot = a.tot or 0 })
+	end
+	local merch = {}
+	for _, it in merchItems(S) do
+		local m = S.merch[it.k] or { st = 0, so = 0 }
+		table.insert(merch, { k = it.k, n = it.n, c = it.c, p = it.p, st = m.st, so = m.so or 0 })
+	end
+	local feats = {}
+	for _, a in Engine.featA(S) do
+		table.insert(feats, { id = a.id, n = a.n, g = a.g, p = a.p, c = D.fcost(a.p) })
+	end
+	local best = C and C.mine[1]
+	return {
+		artist = S.artist, genre = S.genre, home = S.home, week = S.week, money = S.money,
+		fans = fans(S), fansR = S.fansR, hype = S.hype, energy = S.energy, skill = S.skill,
+		songs = songs, albums = albums, merch = merch, feats = feats,
+		label = S.label, offers = S.offers, tour = S.tour, tours = S.tours, awards = S.awards,
+		last = S.last, hist = S.hist, log = S.log, best = S.best, bestA = S.bestA,
+		cer = (S.cer and not S.cer.seen) and S.cer or nil,
+		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0 } or nil,
+		breakCost = Engine.breakCost(S),
+	}
+end
+
+local CT = {
+	hot = "Hot 100", alb = "Top 200 albums", reg = "Régions", str = "Streaming", sal = "Ventes", rad = "Radio", ye = "Fin d'année",
+}
+local function mv(r)
+	local o = r.o
+	if o.lp0 == nil then
+		if (o.wk or 0) > 1 then
+			return "RE", "gold"
+		end
+		return "NEW", "up"
+	elseif o.lp0 > r.pos then
+		return "▲" .. (o.lp0 - r.pos), "up"
+	elseif o.lp0 < r.pos then
+		return "▼" .. (r.pos - o.lp0), "down"
+	end
+	return "=", "mute"
+end
+local function row(r, p, withMove, right)
+	local m, mc = "", "mute"
+	if withMove then
+		m, mc = mv(r)
+	end
+	return { p = p, m = m, mc = mc, t = r.t, a = r.a, r = right, me = r.me == true }
+end
+
+function Engine.chartView(S, C, tab, sub)
+	tab = CT[tab] and tab or "hot"
+	local lw = S.week - 1
+	local rows, subs, title, note, mine = {}, {}, CT[tab], "Semaine " .. math.max(1, lw), ""
+	if tab == "hot" then
+		for _, r in C.hot do
+			table.insert(rows, row(r, r.pos, true, string.format("pic %d\n%d sem.", r.o.pp or r.pos, math.max(1, r.o.wk or 1))))
+		end
+		note ..= " · streams, ventes et radio combinés"
+		local o = {}
+		for _, r in C.mine do
+			if r.pos > 100 and #o < 4 then
+				table.insert(o, string.format("« %s » n°%d", r.t, r.pos))
+			end
+		end
+		if #o > 0 then
+			mine = "Hors Hot 100 : " .. table.concat(o, ", ")
+		end
+	elseif tab == "alb" then
+		for _, r in C.alb do
+			table.insert(rows, row(r, r.pos, true, string.format("%s ventes\n%d sem.", D.fmt(r.v), math.max(1, r.o.wk or 1))))
+		end
+		note ..= " · ventes équivalentes album"
+		local o = {}
+		for _, r in C.mineA do
+			if r.pos > 200 then
+				table.insert(o, string.format("« %s » n°%d", r.t, r.pos))
+			end
+		end
+		if #o > 0 then
+			mine = "Hors Top 200 : " .. table.concat(o, ", ")
+		end
+	elseif tab == "reg" then
+		sub = RN[sub] and sub or S.home
+		for _, k in RK do
+			table.insert(subs, { k = k, l = RN[k] })
+		end
+		title = "Top 20 " .. RN[sub]
+		for _, r in C.reg[sub] do
+			table.insert(rows, row(r, r.rp, false, D.fmt(r.val) .. " pts"))
+		end
+	elseif tab == "str" or tab == "sal" or tab == "rad" then
+		local unit = ({ str = "streams", sal = "ventes", rad = "auditeurs radio" })[tab]
+		title ..= " Top 25"
+		for _, r in C[tab] do
+			table.insert(rows, row(r, r.rp, false, D.fmt(r.val) .. " " .. unit))
+		end
+	else
+		local ys = {}
+		for k in S.years do
+			table.insert(ys, tonumber(k))
+		end
+		table.sort(ys, function(a, b)
+			return a > b
+		end)
+		if #ys == 0 then
+			note = string.format("Le premier bilan sort à la fin de l'an 1 (semaine 52). Encore %d semaines.", math.max(0, 52 - lw))
+		else
+			local sn = type(sub) == "string" and tonumber(sub) or nil
+			local y = (sn and table.find(ys, sn)) and sn or ys[1]
+			sub = tostring(y)
+			for _, k in ys do
+				table.insert(subs, { k = tostring(k), l = "An " .. k })
+			end
+			local Y = S.years[sub]
+			title = "Bilan de l'an " .. y
+			note = "Top 50 titres puis Top 25 albums de l'année"
+			for i, r in Y.s do
+				table.insert(rows, { p = i, m = "", mc = "mute", t = r.t, a = r.a, r = D.fmt(r.v) .. " pts", me = r.me == true })
+			end
+			table.insert(rows, { h = "Albums de l'année" })
+			for i, r in Y.a do
+				table.insert(rows, { p = i, m = "", mc = "mute", t = r.t, a = r.a, r = D.fmt(r.v), me = r.me == true })
+			end
+		end
+	end
+	if lw < 1 and tab ~= "ye" then
+		note = "Passe une semaine : les charts se mettent à jour chaque semaine."
+	end
+	return { tab = tab, sub = sub, subs = subs, title = title, note = note, mine = mine, rows = rows }
+end
+
+return Engine
+]]></ProtectedString></Properties></Item>
+<Item class="Script" referent="RBX00000005"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- Platine : serveur. Sauvegardes, classement, filtrage du texte et actions des joueurs.
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local TextService = game:GetService("TextService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Folder = ReplicatedStorage:WaitForChild("Platine")
+local D = require(Folder:WaitForChild("Data"))
+local Engine = require(script.Parent:WaitForChild("Engine"))
+
+local Remote = Instance.new("RemoteFunction")
+Remote.Name = "Remote"
+Remote.Parent = Folder
+
+---------------------------------------------------------------- DataStores
+local Saves, Board, BoardInfo
+local dsOk = pcall(function()
+	Saves = DataStoreService:GetDataStore("PlatineSaves_v1")
+	Board = DataStoreService:GetOrderedDataStore("PlatineFans_v1")
+	BoardInfo = DataStoreService:GetDataStore("PlatineBoard_v1")
+end)
+if not dsOk then
+	warn("[Platine] DataStores indisponibles : publie le jeu et active « Enable Studio Access to API Services ».")
+end
+
+local function retry(n, f)
+	local ok, res
+	for i = 1, n do
+		ok, res = pcall(f)
+		if ok then
+			return true, res
+		end
+		task.wait(i)
+	end
+	return false, res
+end
+
+local sessions = {} -- [Player] = { S, C, loaded, dirty, busy, canSave }
+
+local function boardEntry(S)
+	return {
+		artist = S.artist, genre = S.genre, week = S.week, peak = S.best or 0, peakA = S.bestA or 0,
+		awards = #S.awards, fans = math.floor(Engine.fans(S)),
+	}
+end
+
+local function save(player, ses)
+	if not dsOk or not ses.canSave or not ses.dirty then
+		return
+	end
+	ses.dirty = false
+	local key = tostring(player.UserId)
+	local S = ses.S
+	local ok, err
+	if S then
+		ok, err = retry(3, function()
+			Saves:SetAsync(key, S, { player.UserId })
+		end)
+		if ok then
+			local e = boardEntry(S)
+			pcall(function()
+				Board:SetAsync(key, e.fans)
+			end)
+			pcall(function()
+				BoardInfo:SetAsync(key, e)
+			end)
+		end
+	else
+		ok, err = retry(3, function()
+			Saves:RemoveAsync(key)
+		end)
+		pcall(function()
+			Board:RemoveAsync(key)
+		end)
+	end
+	if not ok then
+		ses.dirty = true
+		warn("[Platine] Échec de sauvegarde pour", player.Name, err)
+	end
+end
+
+local function setLeaderstat(player, ses)
+	local ls = player:FindFirstChild("leaderstats")
+	local v = ls and ls:FindFirstChild("Fans")
+	if v then
+		v.Value = ses.S and math.floor(Engine.fans(ses.S)) or 0
+	end
+end
+
+Players.PlayerAdded:Connect(function(player)
+	local ses = { loaded = false, dirty = false, busy = false, canSave = dsOk }
+	sessions[player] = ses
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	local fv = Instance.new("IntValue")
+	fv.Name = "Fans"
+	fv.Parent = ls
+	ls.Parent = player
+
+	if dsOk then
+		local ok, data = retry(3, function()
+			return Saves:GetAsync(tostring(player.UserId))
+		end)
+		if ok then
+			if type(data) == "table" and type(data.fansR) == "table" then
+				ses.S = Engine.fix(data)
+				ses.C = Engine.charts(ses.S, false)
+			end
+		else
+			-- Ne jamais écraser une vraie sauvegarde qu'on n'a pas pu lire.
+			ses.canSave = false
+			warn("[Platine] Lecture de la sauvegarde impossible pour", player.Name)
+		end
+	end
+	ses.loaded = true
+	setLeaderstat(player, ses)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	local ses = sessions[player]
+	if ses then
+		save(player, ses)
+	end
+	sessions[player] = nil
+end)
+
+game:BindToClose(function()
+	local n = 0
+	for player, ses in sessions do
+		n += 1
+		task.spawn(function()
+			save(player, ses)
+			n -= 1
+		end)
+	end
+	local t = os.clock()
+	while n > 0 and os.clock() - t < 25 do
+		task.wait(0.2)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for player, ses in sessions do
+			if ses.dirty then
+				task.spawn(save, player, ses)
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- classement
+local boardRows, boardNote, infoCache = {}, "Classement en cours de chargement…", {}
+local function refreshBoard()
+	if not dsOk then
+		boardNote = "Le classement en ligne n'est pas disponible ici (DataStores désactivés)."
+		return
+	end
+	local ok, page = pcall(function()
+		return Board:GetSortedAsync(false, 50):GetCurrentPage()
+	end)
+	if not ok then
+		boardNote = "Classement injoignable pour le moment."
+		return
+	end
+	local fetched, rows = 0, {}
+	for _, entry in page do
+		local id = tonumber(entry.key)
+		local live = id and Players:GetPlayerByUserId(id)
+		local ses = live and sessions[live]
+		local info = ses and ses.S and boardEntry(ses.S) or infoCache[entry.key]
+		if not info and fetched < 10 then
+			fetched += 1
+			local ok2, res = pcall(function()
+				return BoardInfo:GetAsync(entry.key)
+			end)
+			if ok2 and type(res) == "table" then
+				infoCache[entry.key] = res
+				info = res
+			end
+		end
+		info = info or {}
+		table.insert(rows, {
+			id = id, artist = info.artist or "Artiste", genre = info.genre or "", week = info.week or 1,
+			peak = info.peak or 0, awards = info.awards or 0, fans = entry.value,
+		})
+	end
+	boardRows = rows
+	boardNote = "Classés par nombre de fans. Mis à jour toutes les 2 minutes."
+end
+task.spawn(function()
+	while true do
+		refreshBoard()
+		task.wait(120)
+	end
+end)
+
+---------------------------------------------------------------- texte
+local function clean(s, maxLen)
+	if type(s) ~= "string" then
+		return nil
+	end
+	if not utf8.len(s) then
+		return nil
+	end
+	s = s:gsub("[%c]", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	s = D.clip(s, maxLen)
+	if #s == 0 then
+		return nil
+	end
+	return s
+end
+
+-- Filtre Roblox obligatoire : le texte saisi est visible des autres joueurs.
+local function filterText(s, userId)
+	local ok, res = pcall(function()
+		return TextService:FilterStringAsync(s, userId):GetNonChatStringForBroadcastAsync()
+	end)
+	if ok and type(res) == "string" then
+		return res
+	end
+	return nil
+end
+
+---------------------------------------------------------------- actions
+local function num(x)
+	return type(x) == "number" and x == x and x or nil
+end
+
+local handlers = {}
+
+handlers.init = function()
+	return { readonly = true }
+end
+
+handlers.create = function(player, ses, p)
+	if ses.S then
+		return { toast = "Tu as déjà une carrière en cours." }
+	end
+	local name = clean(p.name, 24)
+	if not name or utf8.len(name) < 2 then
+		return { toast = "Choisis un nom d'artiste (2 lettres minimum)." }
+	end
+	if not table.find(D.GENRES, p.genre) or not D.RN[p.home] then
+		return { toast = "Choix invalide." }
+	end
+	local filtered = filterText(name, player.UserId)
+	if not filtered then
+		return { toast = "Le filtre de texte ne répond pas. Réessaie dans un instant." }
+	end
+	ses.S = Engine.new(filtered, p.genre, p.home)
+	ses.C = Engine.charts(ses.S, false)
+	return { ok = true }
+end
+
+handlers.next = function(_, ses)
+	ses.C = Engine.nextWeek(ses.S)
+	return { ok = true }
+end
+
+handlers.act = function(_, ses, p)
+	local msg, ok = Engine.act(ses.S, p.k)
+	return { ok = ok, toast = msg }
+end
+
+handlers.record = function(player, ses, p)
+	local t = clean(p.t, 30)
+	if not t then
+		return { toast = "Donne un titre à ton son." }
+	end
+	local filtered = filterText(t, player.UserId)
+	if not filtered then
+		return { toast = "Le filtre de texte ne répond pas. Réessaie dans un instant." }
+	end
+	local d = {
+		t = filtered, g = p.g, th = p.th, st = num(p.st), pr = num(p.pr),
+		ft = type(p.ft) == "string" and p.ft or nil,
+	}
+	local msg, ok = Engine.record(ses.S, d, type(p.accs) == "table" and p.accs or {})
+	return { ok = ok, toast = msg }
+end
+
+handlers.release = function(_, ses, p)
+	local msg, ok = Engine.release(ses.S, p.id)
+	return { ok = ok, toast = msg }
+end
+
+handlers.project = function(player, ses, p)
+	local t = clean(p.title, 30) or D.AL[math.random(#D.AL)]
+	local filtered = filterText(t, player.UserId)
+	if not filtered then
+		return { toast = "Le filtre de texte ne répond pas. Réessaie dans un instant." }
+	end
+	local msg, ok = Engine.project(ses.S, filtered, type(p.ids) == "table" and p.ids or {})
+	return { ok = ok, toast = msg }
+end
+
+handlers.sign = function(_, ses, p)
+	local msg, ok = Engine.sign(ses.S, p.id)
+	return { ok = ok, toast = msg }
+end
+
+handlers.breakLabel = function(_, ses)
+	local msg, ok = Engine.breakLabel(ses.S)
+	return { ok = ok, toast = msg }
+end
+
+handlers.tour = function(_, ses, p)
+	local msg, ok = Engine.startTour(ses.S, p.r, num(p.v), num(p.p))
+	return { ok = ok, toast = msg }
+end
+
+handlers.merch = function(_, ses, p)
+	local msg, ok = Engine.buyMerch(ses.S, p.k, num(p.n))
+	return { ok = ok, toast = msg }
+end
+
+handlers.cerSeen = function(_, ses)
+	if ses.S.cer then
+		ses.S.cer.seen = true
+	end
+	return { ok = true }
+end
+
+handlers.charts = function(_, ses, p)
+	return { chart = Engine.chartView(ses.S, ses.C, p.tab, p.sub), readonly = true }
+end
+
+handlers.board = function(player)
+	local rows = {}
+	for _, r in boardRows do
+		local c = table.clone(r)
+		c.me = r.id == player.UserId
+		table.insert(rows, c)
+	end
+	return { board = { rows = rows, note = boardNote }, readonly = true }
+end
+
+handlers.reset = function(_, ses)
+	ses.S = nil
+	ses.C = nil
+	return { ok = true }
+end
+
+local NEEDS_GAME = { init = false, create = false, board = false }
+
+Remote.OnServerInvoke = function(player, action, p)
+	local ses = sessions[player]
+	local t0 = os.clock()
+	while ses and not ses.loaded and os.clock() - t0 < 20 do
+		task.wait(0.1)
+	end
+	if not ses or not ses.loaded then
+		return { toast = "Chargement de ta partie…" }
+	end
+	local h = type(action) == "string" and handlers[action]
+	if not h then
+		return { toast = "Action inconnue." }
+	end
+	if type(p) ~= "table" then
+		p = {}
+	end
+	if NEEDS_GAME[action] == nil and not ses.S then
+		return { hasGame = false, toast = "Crée d'abord ton artiste." }
+	end
+	if ses.busy then
+		return { busy = true }
+	end
+	ses.busy = true
+	local ok, res = pcall(h, player, ses, p)
+	ses.busy = false
+	if not ok then
+		warn("[Platine]", action, res)
+		res = { toast = "Oups, une erreur. Réessaie." }
+	end
+	if not res.readonly then
+		ses.dirty = true
+		setLeaderstat(player, ses)
+	end
+	res.hasGame = ses.S ~= nil
+	res.state = ses.S and Engine.snapshot(ses.S, ses.C) or nil
+	res.save = not dsOk and "off" or (ses.canSave and "online" or "error")
+	return res
+end
+]]></ProtectedString></Properties></Item>
+<Item class="Script" referent="RBX00000006"><Properties><string name="Name">World</string><ProtectedString name="Source"><![CDATA[-- Platine : décor 3D construit au lancement (studio, scène, vinyle géant, enseigne).
+-- Le vinyle est mis en rotation par chaque client (voir PlatineUI), pour ne rien envoyer sur le réseau.
+local Lighting = game:GetService("Lighting")
+
+local TEAL = Color3.fromRGB(12, 43, 42)
+local TEAL2 = Color3.fromRGB(18, 59, 57)
+local MINT = Color3.fromRGB(143, 227, 200)
+local CORAL = Color3.fromRGB(255, 90, 60)
+
+local world = Instance.new("Model")
+world.Name = "PlatineWorld"
+
+local function part(props)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in props do
+		p[k] = v
+	end
+	p.Parent = props.Parent or world
+	return p
+end
+
+-- Sol, murs, scène
+part({ Name = "Floor", Size = Vector3.new(160, 1, 160), Position = Vector3.new(0, -0.5, 0), Color = TEAL2 })
+part({ Name = "BackWall", Size = Vector3.new(160, 60, 2), Position = Vector3.new(0, 30, -60), Color = TEAL })
+part({ Name = "LeftWall", Size = Vector3.new(2, 60, 160), Position = Vector3.new(-80, 30, 0), Color = TEAL })
+part({ Name = "RightWall", Size = Vector3.new(2, 60, 160), Position = Vector3.new(80, 30, 0), Color = TEAL })
+part({ Name = "Stage", Size = Vector3.new(60, 3, 24), Position = Vector3.new(0, 1.5, -44), Color = Color3.fromRGB(10, 30, 29) })
+part({ Name = "StageEdge", Size = Vector3.new(60, 0.4, 0.6), Position = Vector3.new(0, 3.1, -32), Color = MINT, Material = Enum.Material.Neon })
+
+-- Mousse acoustique sur le mur du fond
+for x = -72, 72, 8 do
+	for y = 8, 52, 8 do
+		if math.abs(x) > 34 or y > 44 then
+			part({
+				Name = "Foam", Size = Vector3.new(7, 7, 1.2), Position = Vector3.new(x, y, -58.6),
+				Color = ((x + y) / 8) % 2 == 0 and Color3.fromRGB(16, 52, 50) or Color3.fromRGB(21, 66, 63),
+				Material = Enum.Material.Fabric,
+			})
+		end
+	end
+end
+
+-- Vinyle géant (tourné par les clients)
+local vinyl = Instance.new("Model")
+vinyl.Name = "Vinyl"
+pcall(function()
+	vinyl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+end)
+vinyl.Parent = world
+local center = CFrame.new(0, 24, -55) * CFrame.Angles(0, math.rad(90), 0)
+local disc = part({ Name = "Disc", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1, 34, 34), CFrame = center, Color = Color3.fromRGB(8, 8, 8), Material = Enum.Material.Glass, Reflectance = 0.15, Parent = vinyl })
+vinyl.PrimaryPart = disc
+for i, r in { 28, 22, 16 } do
+	part({ Name = "Groove" .. i, Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.05, r, r), CFrame = center, Color = i % 2 == 0 and Color3.fromRGB(20, 20, 20) or Color3.fromRGB(12, 12, 12), Parent = vinyl })
+end
+part({ Name = "Label", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.15, 11, 11), CFrame = center, Color = CORAL, Parent = vinyl })
+part({ Name = "Shine", Size = Vector3.new(1.2, 0.6, 7), CFrame = center * CFrame.new(0, 2.5, 0), Color = Color3.new(1, 1, 1), Transparency = 0.4, Parent = vinyl })
+part({ Name = "Hole", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.25, 1.2, 1.2), CFrame = center, Color = Color3.new(0, 0, 0), Parent = vinyl })
+for _, p in vinyl:GetChildren() do
+	p.CanCollide = false
+end
+
+-- Enseigne
+local sign = part({ Name = "Sign", Size = Vector3.new(44, 9, 1), Position = Vector3.new(0, 50, -58.5), Color = TEAL, CanCollide = false })
+local sg = Instance.new("SurfaceGui")
+sg.Face = Enum.NormalId.Front
+sg.PixelsPerStud = 40
+sg.LightInfluence = 0
+sg.Parent = sign
+local tl = Instance.new("TextLabel")
+tl.Size = UDim2.fromScale(1, 1)
+tl.BackgroundTransparency = 1
+tl.RichText = true
+tl.Text = 'PLAT<font color="#FF5A3C">I</font>NE'
+tl.TextColor3 = Color3.fromRGB(233, 246, 240)
+tl.TextScaled = true
+tl.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
+tl.Parent = sg
+
+-- Néons, enceintes, lumières
+for _, x in { -30, 30 } do
+	part({ Name = "Speaker", Size = Vector3.new(8, 14, 6), Position = Vector3.new(x, 10, -46), Color = Color3.fromRGB(14, 14, 14) })
+	part({ Name = "Cone", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 6, 6), CFrame = CFrame.new(x, 12, -42.9) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(35, 35, 35) })
+	part({ Name = "NeonBar", Size = Vector3.new(0.6, 40, 0.6), Position = Vector3.new(x * 1.6, 24, -58), Color = CORAL, Material = Enum.Material.Neon })
+	local lamp = part({ Name = "Lamp", Size = Vector3.new(2, 2, 2), Position = Vector3.new(x, 40, -30), Transparency = 1, CanCollide = false })
+	local light = Instance.new("SpotLight")
+	light.Face = Enum.NormalId.Bottom
+	light.Angle = 70
+	light.Range = 60
+	light.Brightness = 3
+	light.Color = x < 0 and MINT or CORAL
+	light.Parent = lamp
+end
+local glow = Instance.new("PointLight")
+glow.Color = CORAL
+glow.Range = 40
+glow.Brightness = 1.5
+glow.Parent = disc
+
+local spawnPad = Instance.new("SpawnLocation")
+spawnPad.Anchored = true
+spawnPad.Size = Vector3.new(10, 1, 10)
+spawnPad.Position = Vector3.new(0, 0.5, -10)
+spawnPad.Color = TEAL2
+spawnPad.Material = Enum.Material.SmoothPlastic
+local decal = spawnPad:FindFirstChildOfClass("Decal")
+if decal then
+	decal:Destroy()
+end
+spawnPad.Parent = world
+
+world.Parent = workspace
+local base = workspace:FindFirstChild("Baseplate")
+if base then
+	base:Destroy()
+end
+
+Lighting.ClockTime = 20
+Lighting.Brightness = 1
+Lighting.Ambient = Color3.fromRGB(40, 70, 68)
+Lighting.OutdoorAmbient = Color3.fromRGB(40, 70, 68)
+]]></ProtectedString></Properties></Item>
+</Item>
+</Item>
+<Item class="StarterPlayer" referent="RBX0000000B"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000000A"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX00000009"><Properties><string name="Name">PlatineUI</string><ProtectedString name="Source"><![CDATA[-- Platine : interface du joueur (coque d'app, 5 onglets, mini-jeu, fenêtres).
+-- L'état vient du serveur ; ce script ne fait qu'afficher et envoyer des actions.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
+
+local player = Players.LocalPlayer
+local Folder = ReplicatedStorage:WaitForChild("Platine")
+local D = require(Folder:WaitForChild("Data"))
+local Remote = Folder:WaitForChild("Remote")
+
+---------------------------------------------------------------- style
+local COL = {
+	bg = Color3.fromRGB(12, 43, 42), card = Color3.fromRGB(18, 59, 57), card2 = Color3.fromRGB(15, 52, 50),
+	ink = Color3.fromRGB(233, 246, 240), mute = Color3.fromRGB(156, 195, 184), line = Color3.fromRGB(31, 77, 74),
+	acc = Color3.fromRGB(255, 90, 60), mint = Color3.fromRGB(143, 227, 200), gold = Color3.fromRGB(255, 207, 90),
+	white = Color3.new(1, 1, 1), black = Color3.fromRGB(6, 6, 6),
+}
+local HEX = { mute = "#9CC3B8", acc = "#FF5A3C", mint = "#8FE3C8", gold = "#FFCF5A", up = "#8FE3C8", down = "#FF5A3C" }
+local FAMILY = "rbxasset://fonts/families/Montserrat.json"
+local WEIGHTS = { black = Enum.FontWeight.Heavy, bold = Enum.FontWeight.Bold, semi = Enum.FontWeight.SemiBold }
+local function font(w)
+	return Font.new(FAMILY, WEIGHTS[w] or Enum.FontWeight.Regular)
+end
+local function esc(s)
+	return (tostring(s or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
+end
+local fmt, eur, int = D.fmt, D.eur, D.int
+local AUTO_Y, AUTO_X, AUTO_XY = Enum.AutomaticSize.Y, Enum.AutomaticSize.X, Enum.AutomaticSize.XY
+local LEFT, RIGHT, CENTER = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
+
+---------------------------------------------------------------- briques d'interface
+local ORD = 0
+local function new(class, props)
+	local o = Instance.new(class)
+	local parent = props.Parent
+	props.Parent = nil
+	for k, v in props do
+		o[k] = v
+	end
+	if o:IsA("GuiObject") and props.LayoutOrder == nil then
+		ORD += 1
+		o.LayoutOrder = ORD
+	end
+	if o:IsA("GuiObject") and props.BorderSizePixel == nil then
+		o.BorderSizePixel = 0
+	end
+	o.Parent = parent
+	return o
+end
+local function corner(o, r)
+	new("UICorner", { Parent = o, CornerRadius = typeof(r) == "UDim" and r or UDim.new(0, r or 14) })
+	return o
+end
+local function stroke(o, c, th)
+	new("UIStroke", { Parent = o, Color = c or COL.line, Thickness = th or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	return o
+end
+local function pad(o, t, r, b, l)
+	r = r or t
+	new("UIPadding", {
+		Parent = o, PaddingTop = UDim.new(0, t), PaddingRight = UDim.new(0, r),
+		PaddingBottom = UDim.new(0, b or t), PaddingLeft = UDim.new(0, l or r),
+	})
+	return o
+end
+local function vlist(o, gap, halign)
+	new("UIListLayout", {
+		Parent = o, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 8),
+		HorizontalAlignment = halign or Enum.HorizontalAlignment.Left,
+	})
+	return o
+end
+local function hlist(o, gap, wraps, valign, halign)
+	new("UIListLayout", {
+		Parent = o, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap or 8),
+		FillDirection = Enum.FillDirection.Horizontal, Wraps = wraps or false,
+		VerticalAlignment = valign or Enum.VerticalAlignment.Center,
+		HorizontalAlignment = halign or Enum.HorizontalAlignment.Left,
+	})
+	return o
+end
+local function box(parent, size, props)
+	props = props or {}
+	props.Parent = parent
+	props.Size = size or UDim2.new(1, 0, 0, 0)
+	props.BackgroundTransparency = props.BackgroundTransparency or 1
+	if props.AutomaticSize == nil and not size then
+		props.AutomaticSize = AUTO_Y
+	end
+	return new("Frame", props)
+end
+
+-- o : size, color, w (black|bold|semi), ax, rich, sz (UDim2), auto
+local function txt(parent, s, o)
+	o = o or {}
+	return new("TextLabel", {
+		Parent = parent, BackgroundTransparency = 1, Size = o.sz or UDim2.new(1, 0, 0, 0),
+		AutomaticSize = o.auto or AUTO_Y, Text = s, TextWrapped = o.wrap ~= false,
+		TextTruncate = o.wrap == false and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None, RichText = o.rich or false,
+		TextXAlignment = o.ax or LEFT, TextYAlignment = o.ay or Enum.TextYAlignment.Center,
+		TextColor3 = o.color or COL.ink, TextSize = o.size or 16, FontFace = font(o.w), LineHeight = o.lh or 1.1,
+	})
+end
+local function h2(parent, s)
+	return txt(parent, s, { size = 28, w = "black" })
+end
+local function h3(parent, s)
+	return txt(parent, s, { size = 19, w = "black" })
+end
+local function small(parent, s, color)
+	return txt(parent, s, { size = 14, color = color or COL.mute })
+end
+
+local toast -- défini plus bas
+
+-- o : main, sz, auto, size, disabled, why, bg, rich, ax
+local function btn(parent, label, o, onClick)
+	o = o or {}
+	local main = o.main
+	local b = new("TextButton", {
+		Parent = parent, Text = label, AutoButtonColor = not o.disabled, RichText = o.rich or false,
+		Size = o.sz or (main and UDim2.new(1, 0, 0, 58) or UDim2.new(0, 0, 0, 46)),
+		AutomaticSize = o.auto or (main and Enum.AutomaticSize.None or AUTO_X),
+		BackgroundColor3 = main and COL.acc or (o.bg or COL.card2), TextColor3 = main and COL.white or COL.ink,
+		TextSize = o.size or (main and 18 or 16), FontFace = font("bold"), TextWrapped = o.wrap or false,
+		TextXAlignment = o.ax or CENTER,
+	})
+	corner(b, 14)
+	if not main then
+		stroke(b)
+	end
+	pad(b, o.padY or 0, o.padX or 16)
+	if o.disabled then
+		b.BackgroundTransparency = 0.55
+		b.TextTransparency = 0.5
+	end
+	b.Activated:Connect(function()
+		if o.disabled then
+			if o.why then
+				toast(o.why)
+			end
+			return
+		end
+		if onClick then
+			onClick()
+		end
+	end)
+	return b
+end
+
+local function chips(parent, list, cur, onPick, label)
+	local wrap = box(parent, nil)
+	hlist(wrap, 8, true)
+	for _, x in list do
+		local on = x == cur
+		local b = new("TextButton", {
+			Parent = wrap, Text = label and label(x) or tostring(x), AutoButtonColor = true,
+			Size = UDim2.new(0, 0, 0, 44), AutomaticSize = AUTO_X,
+			BackgroundColor3 = on and COL.ink or COL.card, TextColor3 = on and COL.bg or COL.ink,
+			TextSize = 15, FontFace = font("semi"),
+		})
+		corner(b, 22)
+		stroke(b, on and COL.ink or COL.line)
+		pad(b, 0, 14)
+		b.Activated:Connect(function()
+			onPick(x)
+		end)
+	end
+	return wrap
+end
+
+-- Liste d'options : items = { n, sub?, price, disabled? }
+local function options(parent, items, cur, onPick)
+	local wrap = box(parent, nil)
+	vlist(wrap, 8)
+	for i, x in items do
+		local on = i == cur
+		local b = new("TextButton", {
+			Parent = wrap, Text = "", AutoButtonColor = not x.disabled, Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = AUTO_Y, BackgroundColor3 = COL.card2,
+			BackgroundTransparency = x.disabled and 0.6 or 0,
+		})
+		corner(b, 14)
+		stroke(b, on and COL.acc or COL.line, on and 2 or 1)
+		pad(b, 12, 14)
+		local label = "<b>" .. esc(x.n) .. "</b>"
+		if x.sub then
+			label ..= '\n<font size="13" color="' .. HEX.mute .. '">' .. esc(x.sub) .. "</font>"
+		end
+		txt(b, label, { rich = true, sz = UDim2.new(1, -110, 0, 0) }).TextTransparency = x.disabled and 0.5 or 0
+		local price = txt(b, x.price or "", { sz = UDim2.new(0, 104, 0, 0), ax = RIGHT, w = "semi" })
+		price.AnchorPoint = Vector2.new(1, 0)
+		price.Position = UDim2.new(1, 0, 0, 0)
+		b.Activated:Connect(function()
+			if not x.disabled then
+				onPick(i)
+			end
+		end)
+	end
+	return wrap
+end
+
+local function bar(parent, frac, color, sz)
+	local f = new("Frame", { Parent = parent, BackgroundColor3 = COL.card2, Size = sz or UDim2.new(1, 0, 0, 6) })
+	corner(f, 9)
+	local inner = new("Frame", { Parent = f, BackgroundColor3 = color or COL.mint, Size = UDim2.new(math.clamp(frac or 0, 0, 1), 0, 1, 0) })
+	corner(inner, 9)
+	return f, inner
+end
+
+local function line(parent)
+	return new("Frame", { Parent = parent, BackgroundColor3 = COL.line, Size = UDim2.new(1, 0, 0, 1) })
+end
+
+-- Ligne « libellé | barre | valeur »
+local function kv(parent, label, frac, value, color)
+	local r = box(parent, UDim2.new(1, 0, 0, 24))
+	hlist(r, 8)
+	txt(r, label, { sz = UDim2.new(0, 130, 0, 20), auto = Enum.AutomaticSize.None, size = 15, wrap = false })
+	if frac then
+		bar(r, frac, color, UDim2.new(1, -224, 0, 6))
+	else
+		box(r, UDim2.new(1, -224, 0, 6))
+	end
+	txt(r, value, { sz = UDim2.new(0, 78, 0, 20), auto = Enum.AutomaticSize.None, ax = RIGHT, w = "bold", size = 15 })
+	return r
+end
+
+-- Carré de qualité
+local function qbox(parent, q, s)
+	s = s or 42
+	local f = new("TextLabel", {
+		Parent = parent, Size = UDim2.new(0, s, 0, s), BackgroundColor3 = COL.card2, Text = tostring(q),
+		TextColor3 = COL.ink, TextSize = 17, FontFace = font("black"),
+	})
+	corner(f, 10)
+	return f
+end
+
+-- Ligne de liste : [carré] [texte riche] [élément de droite de largeur rw]
+local function itemRow(parent, q, rich, rw)
+	line(parent)
+	local r = box(parent, nil)
+	hlist(r, 10)
+	local used = rw or 0
+	if q then
+		qbox(r, q)
+		used += 52
+	end
+	txt(r, rich, { rich = true, sz = UDim2.new(1, -(used + (rw and 10 or 0)), 0, 0) })
+	return r
+end
+
+local function card(parent, gap)
+	local c = new("Frame", { Parent = parent, BackgroundColor3 = COL.card, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y })
+	corner(c, 18)
+	stroke(c)
+	pad(c, 16)
+	vlist(c, gap or 8)
+	return c
+end
+
+local function muteSpan(s, size)
+	return '<font size="' .. (size or 13) .. '" color="' .. HEX.mute .. '">' .. s .. "</font>"
+end
+
+-- Vinyle dessiné en 2D ; renvoie le groupe à faire tourner
+local spinning = {}
+local function vinyl(parent, size, labelColor)
+	local g = new("CanvasGroup", { Parent = parent, Size = UDim2.new(0, size, 0, size), BackgroundTransparency = 1 })
+	local function disc(frac, color, transp)
+		local f = new("Frame", {
+			Parent = g, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(frac, frac), BackgroundColor3 = color, BackgroundTransparency = transp or 0,
+		})
+		corner(f, UDim.new(0.5, 0))
+		return f
+	end
+	disc(1, Color3.fromRGB(10, 10, 10))
+	for _, fr in { 0.8, 0.64 } do
+		local ring = disc(fr, Color3.new(), 1)
+		stroke(ring, Color3.new(1, 1, 1), 1).UIStroke.Transparency = 0.9
+	end
+	disc(0.4, labelColor or COL.acc)
+	new("Frame", {
+		Parent = g, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.39),
+		Size = UDim2.new(0.22, 0, 0, 3), BackgroundColor3 = COL.white, BackgroundTransparency = 0.4,
+	})
+	disc(0.05, Color3.new())
+	table.insert(spinning, g)
+	return g
+end
+
+---------------------------------------------------------------- coque
+local gui = new("ScreenGui", {
+	Parent = player:WaitForChild("PlayerGui"), Name = "Platine", ResetOnSpawn = false,
+	IgnoreGuiInset = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+local app = new("Frame", {
+	Parent = gui, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0),
+	Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = COL.bg,
+})
+new("UISizeConstraint", { Parent = app, MaxSize = Vector2.new(540, math.huge) })
+stroke(app)
+
+local TOP_H, NAV_H = 108, 64
+local top = new("Frame", { Parent = app, Size = UDim2.new(1, 0, 0, TOP_H), BackgroundColor3 = COL.bg, ZIndex = 3 })
+pad(top, 10, 14)
+vlist(top, 8)
+local brandRow = box(top, UDim2.new(1, 0, 0, 30))
+txt(brandRow, 'Plat<font color="' .. HEX.acc .. '">i</font>ne', { rich = true, size = 24, w = "black", sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
+local syncLbl = txt(brandRow, "", { size = 13, color = COL.mute, ax = RIGHT, sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
+syncLbl.Position = UDim2.fromScale(0.5, 0)
+local stats = box(top, UDim2.new(1, 0, 0, 52))
+hlist(stats, 6)
+local function statTile(label)
+	local t = new("Frame", { Parent = stats, Size = UDim2.new(0.25, -5, 1, 0), BackgroundColor3 = COL.card })
+	corner(t, 12)
+	stroke(t)
+	pad(t, 6, 8)
+	vlist(t, 2)
+	local a = txt(t, label, { size = 13, color = COL.mute, wrap = false })
+	return t, a
+end
+local yearTile, sYear = statTile("An 1")
+local tWeek = txt(yearTile, "", { w = "bold", size = 15, wrap = false })
+local sMoney = txt((statTile("Argent")), "", { w = "bold", size = 15, wrap = false })
+local sFans = txt((statTile("Fans")), "", { w = "bold", size = 15, wrap = false })
+local enTile = statTile("Énergie")
+local _, sEnergy = bar(enTile, 1, COL.mint, UDim2.new(1, 0, 0, 6))
+
+local content = new("ScrollingFrame", {
+	Parent = app, Position = UDim2.new(0, 0, 0, TOP_H), Size = UDim2.new(1, 0, 1, -(TOP_H + NAV_H)),
+	BackgroundTransparency = 1, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = AUTO_Y,
+	ScrollBarThickness = 4, ScrollBarImageColor3 = COL.line, ScrollingDirection = Enum.ScrollingDirection.Y,
+})
+pad(content, 4, 14, 24, 14)
+vlist(content, 12)
+
+local nav = new("Frame", {
+	Parent = app, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
+	Size = UDim2.new(1, 0, 0, NAV_H), BackgroundColor3 = COL.card, ZIndex = 3,
+})
+stroke(nav)
+hlist(nav, 0)
+local TABS = {
+	{ "Home", "💿", "Carrière" }, { "Studio", "🎙️", "Studio" }, { "Charts", "📊", "Charts" },
+	{ "Biz", "💼", "Business" }, { "Board", "🏆", "Joueurs" },
+}
+local navBtns = {}
+
+---------------------------------------------------------------- état
+local state, hasGame, saveMode = nil, nil, nil
+local view = "Home"
+local chTab, chSub, chartData, boardData = "hot", nil, nil, nil
+local draft = { t = "", g = nil, th = "Ambition", st = 1, pr = 1, ft = nil }
+local tourDraft = { r = nil, v = 1, p = 2 }
+local mk = { name = "", g = "Rap", h = "EU" }
+local pending, heroDisc = false, nil
+local render, call, showCeremony
+local cerOpen = false
+
+local function randomTitle()
+	return D.W1[math.random(#D.W1)] .. D.W2[math.random(#D.W2)]
+end
+
+---------------------------------------------------------------- toast et fenêtres
+local toastLbl = new("TextLabel", {
+	Parent = gui, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -(NAV_H + 16)),
+	Size = UDim2.new(0.9, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundColor3 = COL.ink, TextColor3 = COL.bg,
+	TextSize = 15, FontFace = font("bold"), TextWrapped = true, Visible = false, ZIndex = 80, Text = "",
+})
+new("UISizeConstraint", { Parent = toastLbl, MaxSize = Vector2.new(440, math.huge) })
+corner(toastLbl, 14)
+pad(toastLbl, 10, 16)
+local toastId = 0
+function toast(msg)
+	if not msg or msg == "" then
+		return
+	end
+	toastId += 1
+	local id = toastId
+	toastLbl.Text = msg
+	toastLbl.Visible = true
+	task.delay(2.8, function()
+		if toastId == id then
+			toastLbl.Visible = false
+		end
+	end)
+end
+
+local function overlay(halign)
+	local ov = new("TextButton", {
+		Parent = gui, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(4, 20, 19),
+		BackgroundTransparency = 0.16, AutoButtonColor = false, Text = "", ZIndex = 50,
+	})
+	local panel = new("ScrollingFrame", {
+		Parent = ov, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0.92, 0, 0, 0), AutomaticSize = AUTO_Y, AutomaticCanvasSize = AUTO_Y,
+		CanvasSize = UDim2.new(), BackgroundColor3 = COL.card, ScrollBarThickness = 4, ZIndex = 51,
+		ScrollBarImageColor3 = COL.line,
+	})
+	local cam = workspace.CurrentCamera
+	new("UISizeConstraint", { Parent = panel, MaxSize = Vector2.new(460, math.max(300, (cam and cam.ViewportSize.Y or 700) * 0.82)) })
+	corner(panel, 22)
+	pad(panel, 20)
+	vlist(panel, 10, halign)
+	return ov, panel
+end
+
+local function ask(title, body, yes, onYes)
+	local ov, p = overlay(Enum.HorizontalAlignment.Center)
+	txt(p, title, { size = 24, w = "black", ax = CENTER })
+	txt(p, body, { color = COL.mute, ax = CENTER })
+	local r = box(p, UDim2.new(1, 0, 0, 48))
+	hlist(r, 10, false, nil, Enum.HorizontalAlignment.Center)
+	btn(r, "Annuler", {}, function()
+		ov:Destroy()
+	end)
+	btn(r, yes, { bg = COL.acc }, function()
+		ov:Destroy()
+		onYes()
+	end)
+end
+
+---------------------------------------------------------------- serveur
+function call(action, payload, onDone)
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return Remote:InvokeServer(action, payload or {})
+		end)
+		if not ok or type(res) ~= "table" then
+			toast("Connexion perdue, réessaie.")
+			res = {}
+		end
+		if res.hasGame ~= nil then
+			if res.hasGame ~= hasGame and res.hasGame then
+				view = "Home"
+			end
+			hasGame = res.hasGame
+			state = res.state
+		end
+		if res.save then
+			saveMode = res.save
+		end
+		if res.chart then
+			chartData = res.chart
+			chTab, chSub = res.chart.tab, res.chart.sub
+		end
+		if res.board then
+			boardData = res.board
+		end
+		if res.toast then
+			toast(res.toast)
+		end
+		if onDone then
+			onDone(res)
+		end
+		render(true)
+		if state and state.cer and not cerOpen then
+			showCeremony()
+		end
+	end)
+end
+
+---------------------------------------------------------------- création
+local function renderMake()
+	local hero = box(content, UDim2.new(1, 0, 0, 150))
+	local sleeve = new("Frame", { Parent = hero, Position = UDim2.new(0, 10, 0, 12), Size = UDim2.new(0, 120, 0, 120), BackgroundColor3 = COL.acc })
+	corner(sleeve, 8)
+	txt(sleeve, "PLATINE", { size = 20, w = "black", color = COL.white, sz = UDim2.new(1, -16, 0, 24), auto = Enum.AutomaticSize.None }).Position = UDim2.new(0, 10, 1, -34)
+	local v = vinyl(hero, 132, COL.mint)
+	v.Position = UDim2.new(0, 120, 0, 6)
+	txt(content, "Deviens une star, une semaine à la fois.", { size = 34, w = "black", lh = 1 })
+	txt(content, "Enregistre, sors des singles et des albums, signe en label, pars en tournée, gagne des trophées et grimpe au Hot 100.", { color = COL.mute })
+	txt(content, "Ton nom d'artiste", { w = "black" })
+	local nameBox = new("TextBox", {
+		Parent = content, Text = mk.name, PlaceholderText = "ex. Nova Kid", ClearTextOnFocus = false,
+		Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = COL.card, TextColor3 = COL.ink,
+		PlaceholderColor3 = COL.mute, TextSize = 17, FontFace = font(), TextXAlignment = LEFT,
+	})
+	corner(nameBox, 14)
+	stroke(nameBox)
+	pad(nameBox, 0, 14)
+	nameBox:GetPropertyChangedSignal("Text"):Connect(function()
+		local c = D.clip(nameBox.Text, 24)
+		if c ~= nameBox.Text then
+			nameBox.Text = c
+		end
+		mk.name = c
+	end)
+	txt(content, "Ton style", { w = "black" })
+	chips(content, D.GENRES, mk.g, function(g)
+		mk.g = g
+		render(true)
+	end)
+	txt(content, "Tu viens de", { w = "black" })
+	chips(content, D.RK, mk.h, function(h)
+		mk.h = h
+		render(true)
+	end, function(k)
+		return D.RN[k]
+	end)
+	small(content, "Ton nom d'artiste sera visible par les autres joueurs dans le classement.")
+	btn(content, "Commencer ma carrière", { main = true, disabled = pending }, function()
+		local n = mk.name:gsub("^%s+", ""):gsub("%s+$", "")
+		if utf8.len(n) == nil or utf8.len(n) < 2 then
+			toast("Choisis un nom d'artiste (2 lettres minimum).")
+			return
+		end
+		pending = true
+		call("create", { name = n, genre = mk.g, home = mk.h }, function(res)
+			pending = false
+			if res.hasGame then
+				draft.g = state.genre
+				draft.t = randomTitle()
+				tourDraft.r = state.home
+				chSub = state.home
+			end
+		end)
+	end)
+end
+
+---------------------------------------------------------------- Carrière
+local function renderHome()
+	local S = state
+	local hero = card(content)
+	hero:FindFirstChildOfClass("UIListLayout"):Destroy()
+	hlist(hero, 14)
+	heroDisc = vinyl(hero, 132)
+	local info = box(hero, UDim2.new(1, -146, 0, 0), { AutomaticSize = AUTO_Y })
+	vlist(info, 2)
+	small(info, "Ton meilleur titre")
+	txt(info, S.top and S.top.t or "Rien de sorti", { size = 22, w = "black" })
+	small(info, S.top and (fmt(S.top.tot) .. " streams au total") or "Va au studio enregistrer ton premier son.")
+	txt(info, (S.top and S.top.pos <= 100) and ("n°" .. S.top.pos) or "—", { size = 38, w = "black", color = COL.acc })
+	small(info, "au Hot 100")
+
+	btn(content, pending and "…" or "Semaine suivante", { main = true, disabled = pending }, function()
+		pending = true
+		call("next", nil, function()
+			pending = false
+			chartData = nil
+		end)
+		render(true)
+	end)
+
+	local c = D.costs(S.fans, S.skill)
+	local acts = box(content, UDim2.new(1, 0, 0, 88))
+	hlist(acts, 8)
+	for _, a in {
+		{ "gig", "Concert", S.tour and "en tournée" or ("-" .. c.gig.e .. " énergie") },
+		{ "promo", "Promo", eur(c.promo.m) .. " · -" .. c.promo.e .. " én." },
+		{ "train", "Bosser", eur(c.train.m) .. " · -" .. c.train.e .. " én." },
+	} do
+		local k = a[1]
+		local dis = S.energy < c[k].e or (k == "gig" and S.tour ~= nil)
+		local b = btn(acts, "<b>" .. a[2] .. "</b>\n" .. muteSpan(esc(a[3])), {
+			rich = true, sz = UDim2.new(1 / 3, -6, 1, 0), auto = Enum.AutomaticSize.None, bg = COL.card,
+			ax = LEFT, wrap = true, size = 17, disabled = dis, padY = 12, padX = 12,
+			why = (k == "gig" and S.tour) and "Tu es déjà en tournée." or "Trop fatigué. Passe à la semaine suivante pour récupérer.",
+		}, function()
+			call("act", { k = k })
+		end)
+		b.TextYAlignment = Enum.TextYAlignment.Top
+	end
+
+	-- Bilan
+	local rc = card(content)
+	local hdr = box(rc, UDim2.new(1, 0, 0, 24))
+	txt(hdr, "Bilan de la semaine", { size = 19, w = "black", sz = UDim2.new(0.7, 0, 1, 0), auto = Enum.AutomaticSize.None })
+	local wk = small(hdr, S.last and ("semaine " .. D.woy(S.last.week)) or "")
+	wk.Size, wk.AutomaticSize, wk.Position, wk.TextXAlignment = UDim2.new(0.3, 0, 1, 0), Enum.AutomaticSize.None, UDim2.fromScale(0.7, 0), RIGHT
+	local tiles = box(rc, UDim2.new(1, 0, 0, 58))
+	hlist(tiles, 8)
+	local L = S.last
+	for _, t in {
+		{ "Streams", L and fmt(L.streams) or "0", COL.ink },
+		{ "Revenus", L and ((L.money >= 0 and "+" or "") .. eur(L.money)) or "0 €", (L and L.money < 0) and COL.acc or COL.mint },
+		{ "Nouveaux fans", L and ("+" .. fmt(L.fans)) or "0", COL.mint },
+	} do
+		local f = new("Frame", { Parent = tiles, Size = UDim2.new(1 / 3, -6, 1, 0), BackgroundColor3 = COL.card2 })
+		corner(f, 12)
+		pad(f, 6, 8)
+		vlist(f, 0)
+		small(f, t[1])
+		txt(f, t[2], { size = 18, w = "black", color = t[3] })
+	end
+	if #S.hist > 0 then
+		local spark = box(rc, UDim2.new(1, 0, 0, 56))
+		hlist(spark, 3, false, Enum.VerticalAlignment.Bottom)
+		local mx = 1
+		for _, v in S.hist do
+			mx = math.max(mx, v)
+		end
+		for _, v in S.hist do
+			local b = new("Frame", { Parent = spark, BackgroundColor3 = COL.mint, Size = UDim2.new(1 / 24, -3, math.max(0.05, v / mx), 0) })
+			corner(b, 3)
+		end
+	end
+	for _, m in S.log do
+		line(rc)
+		txt(rc, m, { size = 15 })
+	end
+
+	-- Artiste
+	local ac = card(content)
+	h3(ac, "Ton artiste")
+	kv(ac, "Hype", S.hype / 100, tostring(math.round(S.hype)), COL.acc)
+	kv(ac, "Talent", S.skill / 100, tostring(S.skill), COL.mint)
+	local parts = {
+		S.label and ("Label : " .. S.label.n) or "Indépendant",
+		"meilleur Hot 100 : " .. (S.best and ("n°" .. S.best) or "—"),
+		"meilleur album : " .. (S.bestA and ("n°" .. S.bestA) or "—"),
+		#S.awards .. " trophée" .. (#S.awards > 1 and "s" or ""),
+	}
+	if S.tour then
+		table.insert(parts, "en tournée en " .. D.RN[S.tour.r])
+	end
+	small(ac, table.concat(parts, " · "))
+
+	-- Régions
+	local rg = card(content)
+	h3(rg, "Fans par région")
+	local mr = 1
+	for _, k in D.RK do
+		mr = math.max(mr, S.fansR[k] or 0)
+	end
+	for _, k in D.RK do
+		kv(rg, D.RN[k], (S.fansR[k] or 0) / mr, fmt(S.fansR[k]))
+	end
+end
+
+---------------------------------------------------------------- Studio : mini-jeu
+local function featById(id)
+	for _, f in state.feats do
+		if f.id == id then
+			return f
+		end
+	end
+	return nil
+end
+local function draftPot()
+	local f = draft.ft and featById(draft.ft)
+	return D.pot(state.skill, state.genre, draft, f and f.p)
+end
+local function draftCost()
+	local f = draft.ft and featById(draft.ft)
+	return D.cost(draft, f and f.p)
+end
+
+local function startRecording()
+	local title = D.clip((draft.t or ""):gsub("^%s+", ""):gsub("%s+$", ""), 30)
+	if title == "" then
+		toast("Donne un titre à ton son.")
+		return
+	end
+	if state.money < draftCost() then
+		toast("Pas assez d'argent.")
+		return
+	end
+	local Z, SPEED = D.STUDIOS[draft.st].z, D.PRODS[draft.pr].s
+	local G = { take = 1, accs = {}, pos = 0, dir = 1, c = 50, lock = 0, done = false }
+	local ov, p = overlay(Enum.HorizontalAlignment.Center)
+	txt(p, "Cabine vocale", { size = 26, w = "black", ax = CENTER })
+	local info = txt(p, "", { size = 14, color = COL.mute, ax = CENTER, rich = true })
+	local rail = new("Frame", { Parent = p, Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = Color3.fromRGB(10, 20, 20), ClipsDescendants = true })
+	corner(rail, 32)
+	local zone = new("Frame", { Parent = rail, Size = UDim2.new(Z / 100, 0, 1, 0), BackgroundColor3 = COL.mint, BackgroundTransparency = 0.65 })
+	stroke(zone, COL.mint, 2)
+	local needle = new("Frame", { Parent = rail, Size = UDim2.new(0, 4, 1, -12), Position = UDim2.new(0, -2, 0, 6), BackgroundColor3 = COL.white })
+	corner(needle, 2)
+	local hitBtn = new("TextButton", {
+		Parent = p, Size = UDim2.new(0, 116, 0, 116), BackgroundColor3 = COL.acc, Text = "REC",
+		TextColor3 = COL.white, TextSize = 22, FontFace = font("black"), AutoButtonColor = true,
+	})
+	corner(hitBtn, UDim.new(0.5, 0))
+	local flash = txt(p, "", { size = 22, w = "black", ax = CENTER, sz = UDim2.new(1, 0, 0, 30), auto = Enum.AutomaticSize.None })
+	small(p, "Clique sur REC ou appuie sur Espace quand le trait blanc est dans la zone verte.").TextXAlignment = CENTER
+
+	local conn
+	local function close()
+		G.done = true
+		if conn then
+			conn:Disconnect()
+		end
+		ContextActionService:UnbindAction("PlatineRec")
+		ov:Destroy()
+	end
+	local function setZone()
+		G.c = 15 + Z / 2 + math.random() * (70 - Z)
+		zone.Position = UDim2.new((G.c - Z / 2) / 100, 0, 0, 0)
+		info.Text = "Appuie quand le trait blanc est dans la zone verte. Prise <b>" .. G.take .. "</b>/4"
+	end
+	local function finish()
+		close()
+		call("record", {
+			t = title, g = draft.g, th = draft.th, st = draft.st, pr = draft.pr, ft = draft.ft, accs = G.accs,
+		}, function(res)
+			if res.ok then
+				draft.t = randomTitle()
+				draft.ft = nil
+			end
+		end)
+	end
+	local function hit()
+		if G.done or os.clock() < G.lock then
+			return
+		end
+		G.lock = os.clock() + 0.35
+		local d, h = math.abs(G.pos - G.c), Z / 2
+		local a, m, col
+		if d <= 1.5 then
+			a, m, col = 1, "PARFAIT", COL.mint
+		elseif d <= h then
+			a, m, col = 1 - d / h * 0.4, "BIEN", COL.gold
+		else
+			a, m, col = 0.1, "RATÉ", COL.acc
+		end
+		table.insert(G.accs, a)
+		flash.Text, flash.TextColor3 = m, col
+		if G.take >= 4 then
+			G.done = true
+			task.delay(0.45, finish)
+			return
+		end
+		G.take += 1
+		setZone()
+	end
+	hitBtn.MouseButton1Down:Connect(hit)
+	ContextActionService:BindActionAtPriority("PlatineRec", function(_, st)
+		if st == Enum.UserInputState.Begin then
+			hit()
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonR2)
+	btn(p, "Annuler (rien n'est payé)", {}, function()
+		close()
+		toast("Session annulée. Rien n'a été payé.")
+	end)
+	setZone()
+	conn = RunService.RenderStepped:Connect(function(dt)
+		G.pos += G.dir * SPEED * math.min(dt, 0.05)
+		if G.pos >= 100 then
+			G.pos, G.dir = 100, -1
+		elseif G.pos <= 0 then
+			G.pos, G.dir = 0, 1
+		end
+		needle.Position = UDim2.new(G.pos / 100, -2, 0, 6)
+	end)
+end
+
+local function openProject()
+	local sel, order = {}, {}
+	local ov, p = overlay()
+	txt(p, "Nouveau projet", { size = 26, w = "black" })
+	small(p, "3 à 6 titres : EP. 7 titres ou plus : album. Les titres pas encore sortis sortent avec le projet.")
+	local tb = new("TextBox", {
+		Parent = p, Text = D.AL[math.random(#D.AL)], PlaceholderText = "Titre du projet", ClearTextOnFocus = false,
+		Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = COL.card2, TextColor3 = COL.ink,
+		PlaceholderColor3 = COL.mute, TextSize = 17, FontFace = font(), TextXAlignment = LEFT,
+	})
+	corner(tb, 14)
+	stroke(tb)
+	pad(tb, 0, 14)
+	local list = box(p, nil)
+	vlist(list, 6)
+	local infoLbl = txt(p, "", { size = 14 })
+	local goBtn
+	local function refresh()
+		local n = #order
+		if n < 3 then
+			infoLbl.Text = n .. " titre" .. (n > 1 and "s" or "") .. " choisi" .. (n > 1 and "s" or "") .. ". Il en faut au moins 3."
+		else
+			infoLbl.Text = (n >= 7 and "Album" or "EP") .. " de " .. n .. " titres."
+		end
+		if goBtn then
+			goBtn.BackgroundTransparency = n < 3 and 0.55 or 0
+		end
+	end
+	for _, s in state.songs do
+		if not s.inAlb then
+			local b = new("TextButton", {
+				Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundColor3 = COL.card2,
+				Text = "", AutoButtonColor = true,
+			})
+			corner(b, 12)
+			local st = stroke(b):FindFirstChildOfClass("UIStroke")
+			pad(b, 10, 12)
+			txt(b, "<b>" .. esc(s.t) .. "</b>  " .. muteSpan("qualité " .. s.q .. " · " .. (s.out and "déjà sorti en single" or "inédit")), { rich = true })
+			b.Activated:Connect(function()
+				if sel[s.id] then
+					sel[s.id] = nil
+					table.remove(order, table.find(order, s.id))
+					st.Color, st.Thickness = COL.line, 1
+				else
+					sel[s.id] = true
+					table.insert(order, s.id)
+					st.Color, st.Thickness = COL.acc, 2
+				end
+				refresh()
+			end)
+		end
+	end
+	local r = box(p, UDim2.new(1, 0, 0, 48))
+	hlist(r, 10)
+	btn(r, "Annuler", {}, function()
+		ov:Destroy()
+	end)
+	goBtn = btn(r, "Sortir le projet", { bg = COL.acc }, function()
+		if #order < 3 then
+			toast("Choisis au moins 3 titres.")
+			return
+		end
+		ov:Destroy()
+		call("project", { title = tb.Text, ids = order })
+	end)
+	refresh()
+end
+
+---------------------------------------------------------------- Studio
+local function renderStudio()
+	local S = state
+	if not featById(draft.ft or "") then
+		draft.ft = nil
+	end
+	local c = card(content, 10)
+	h2(c, "Studio")
+	small(c, "Tu ne paies qu'une fois l'enregistrement terminé.")
+	txt(c, "Titre", { w = "black" })
+	local tr = box(c, UDim2.new(1, 0, 0, 48))
+	hlist(tr, 8)
+	local tIn = new("TextBox", {
+		Parent = tr, Text = draft.t, ClearTextOnFocus = false, Size = UDim2.new(1, -138, 1, 0),
+		BackgroundColor3 = COL.card2, TextColor3 = COL.ink, TextSize = 17, FontFace = font(), TextXAlignment = LEFT,
+		PlaceholderText = "Titre du son", PlaceholderColor3 = COL.mute,
+	})
+	corner(tIn, 14)
+	stroke(tIn)
+	pad(tIn, 0, 14)
+	tIn:GetPropertyChangedSignal("Text"):Connect(function()
+		local cl = D.clip(tIn.Text, 30)
+		if cl ~= tIn.Text then
+			tIn.Text = cl
+		end
+		draft.t = cl
+	end)
+	btn(tr, "Au hasard", { sz = UDim2.new(0, 130, 1, 0), auto = Enum.AutomaticSize.None }, function()
+		draft.t = randomTitle()
+		tIn.Text = draft.t
+	end)
+	txt(c, "Style", { w = "black" })
+	chips(c, D.GENRES, draft.g, function(g)
+		draft.g = g
+		render(true)
+	end)
+	txt(c, "Thème", { w = "black" })
+	chips(c, D.THEMES, draft.th, function(t)
+		draft.th = t
+		render(true)
+	end)
+	local function priced(list)
+		local r = {}
+		for _, x in list do
+			table.insert(r, { n = x.n, price = x.c > 0 and eur(x.c) or "Gratuit" })
+		end
+		return r
+	end
+	txt(c, "Studio", { w = "black" })
+	options(c, priced(D.STUDIOS), draft.st, function(i)
+		draft.st = i
+		render(true)
+	end)
+	txt(c, "Production", { w = "black" })
+	options(c, priced(D.PRODS), draft.pr, function(i)
+		draft.pr = i
+		render(true)
+	end)
+	txt(c, "Featuring", { w = "black" })
+	local fl, cur = { { n = "Personne", price = "Gratuit" } }, 1
+	for i, f in S.feats do
+		table.insert(fl, { n = f.n .. " · " .. f.g, price = eur(f.c) })
+		if f.id == draft.ft then
+			cur = i + 1
+		end
+	end
+	options(c, fl, cur, function(i)
+		draft.ft = i > 1 and S.feats[i - 1].id or nil
+		render(true)
+	end)
+	local pot, cost = draftPot(), draftCost()
+	local pr = box(c, UDim2.new(1, 0, 0, 22))
+	txt(pr, "Potentiel", { w = "black", sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
+	local pv = txt(pr, pot .. " / 100", { w = "bold", ax = RIGHT, sz = UDim2.new(0.5, 0, 1, 0), auto = Enum.AutomaticSize.None })
+	pv.Position = UDim2.fromScale(0.5, 0)
+	local _, inner = bar(c, pot / 100, COL.white, UDim2.new(1, 0, 0, 12))
+	new("UIGradient", { Parent = inner, Color = ColorSequence.new(COL.mint, COL.acc) })
+	btn(c, cost > 0 and ("Enregistrer · " .. eur(cost)) or "Enregistrer · gratuit", {
+		main = true, disabled = S.money < cost, why = "Pas assez d'argent.",
+	}, startRecording)
+
+	-- Sons prêts
+	local dc = card(content)
+	local hdr = box(dc, UDim2.new(1, 0, 0, 46))
+	txt(hdr, "Sons prêts", { size = 19, w = "black", sz = UDim2.new(0.45, 0, 1, 0), auto = Enum.AutomaticSize.None })
+	local avail = 0
+	for _, s in S.songs do
+		if not s.inAlb then
+			avail += 1
+		end
+	end
+	local pb = btn(hdr, "Créer un EP / album", { disabled = avail < 3, why = "Il faut au moins 3 sons hors album." }, openProject)
+	pb.AnchorPoint, pb.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
+	local any = false
+	for _, s in S.songs do
+		if not s.out then
+			any = true
+			local r = itemRow(dc, s.q, "<b>" .. esc(s.t) .. "</b>" .. (s.feat and ("\n" .. muteSpan("feat. " .. esc(s.feat), 14)) or "") .. "\n" .. muteSpan(esc(s.genre) .. " · " .. esc(s.th), 14), 112)
+			btn(r, "Sortir en single", { sz = UDim2.new(0, 112, 0, 46), auto = Enum.AutomaticSize.None, size = 13, wrap = true, padX = 4 }, function()
+				call("release", { id = s.id })
+			end)
+		end
+	end
+	if not any then
+		small(dc, "Aucun son en attente.")
+	end
+
+	local ac = card(content)
+	h3(ac, "Albums et EP")
+	if #S.albums == 0 then
+		small(ac, "Regroupe au moins 3 sons pour sortir un EP.")
+	end
+	for i = #S.albums, 1, -1 do
+		local a = S.albums[i]
+		local r = itemRow(ac, a.q, "<b>" .. esc(a.t) .. "</b>  " .. muteSpan(a.ty, 13) .. "\n" .. muteSpan(a.n .. " titres · sem. " .. a.rel .. " · meilleure place " .. (a.pp and ("n°" .. a.pp) or "—"), 14), 80)
+		txt(r, "<b>" .. fmt(a.tot) .. "</b>\n" .. muteSpan("ventes"), { rich = true, ax = RIGHT, sz = UDim2.new(0, 80, 0, 0) })
+	end
+
+	local oc = card(content)
+	h3(oc, "Tes singles")
+	local outAny = false
+	for i = #S.songs, 1, -1 do
+		local s = S.songs[i]
+		if s.out then
+			outAny = true
+			local meta = "Sem. " .. s.rel .. " · meilleure place " .. (s.pp and ("n°" .. s.pp) or "—") .. ((s.wk or 0) > 0 and (" · " .. s.wk .. " sem. au Hot 100") or "")
+			local r = itemRow(oc, s.q, "<b>" .. esc(s.t) .. "</b>" .. (s.single and "" or ("  " .. muteSpan("album", 12))) .. "\n" .. muteSpan(meta, 14), 80)
+			txt(r, "<b>" .. fmt(s.tot) .. "</b>\n" .. muteSpan("streams"), { rich = true, ax = RIGHT, sz = UDim2.new(0, 80, 0, 0) })
+		end
+	end
+	if not outAny then
+		small(oc, "Pas encore de sortie.")
+	end
+end
+
+---------------------------------------------------------------- Charts
+local CT = {
+	{ "hot", "Hot 100" }, { "alb", "Top 200 albums" }, { "reg", "Régions" }, { "str", "Streaming" },
+	{ "sal", "Ventes" }, { "rad", "Radio" }, { "ye", "Fin d'année" },
+}
+local function loadCharts(tab, sub)
+	chTab, chSub = tab, sub
+	call("charts", { tab = tab, sub = sub })
+end
+local function renderCharts()
+	local c = card(content)
+	local keys, labels = {}, {}
+	for _, t in CT do
+		table.insert(keys, t[1])
+		labels[t[1]] = t[2]
+	end
+	chips(c, keys, chTab, function(k)
+		loadCharts(k, nil)
+	end, function(k)
+		return labels[k]
+	end)
+	local data = chartData
+	if not data or data.tab ~= chTab then
+		small(c, "Chargement des charts…")
+		return
+	end
+	if #data.subs > 0 then
+		local ks, ls = {}, {}
+		for _, s in data.subs do
+			table.insert(ks, s.k)
+			ls[s.k] = s.l
+		end
+		chips(c, ks, data.sub, function(k)
+			loadCharts(chTab, k)
+		end, function(k)
+			return ls[k]
+		end)
+	end
+	h2(c, data.title)
+	small(c, data.note)
+	if data.mine ~= "" then
+		txt(c, data.mine, { size = 14 })
+	end
+	local list = box(c, nil)
+	vlist(list, 0)
+	for i, r in data.rows do
+		if r.h then
+			local h = h3(list, r.h)
+			pad(h, 14, 0, 6, 0)
+			continue
+		end
+		local row = new("Frame", {
+			Parent = list, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y,
+			BackgroundColor3 = r.me and COL.acc or COL.card2,
+			BackgroundTransparency = r.me and 0.75 or (i % 2 == 0 and 0.4 or 1),
+		})
+		corner(row, 8)
+		pad(row, 7, 6)
+		hlist(row, 6)
+		txt(row, tostring(r.p), { w = "black", size = 18, sz = UDim2.new(0, 38, 0, 0) })
+		txt(row, r.m, { w = "bold", size = 12, sz = UDim2.new(0, 40, 0, 0), color = r.mc == "up" and COL.mint or r.mc == "down" and COL.acc or r.mc == "gold" and COL.gold or COL.mute })
+		txt(row, "<b>" .. esc(r.t) .. "</b>\n" .. muteSpan(esc(r.a)), { rich = true, size = 15, sz = UDim2.new(1, -(38 + 40 + 96 + 18), 0, 0) })
+		txt(row, r.r, { size = 12, color = COL.mute, ax = RIGHT, sz = UDim2.new(0, 96, 0, 0) })
+	end
+end
+
+---------------------------------------------------------------- Business
+local function renderBiz()
+	local S, F = state, state.fans
+	local L = S.label
+	local lc = card(content)
+	h2(lc, "Label")
+	if L then
+		txt(lc, "Sous contrat avec <b>" .. esc(L.n) .. "</b> jusqu'à la semaine " .. L.fin .. ".", { rich = true })
+		small(lc, string.format("Le label garde %d %% de tes revenus streaming et ventes. En échange : streams ×%s, beaucoup plus de radio, hype chaque semaine.", math.round(L.cut * 100), tostring(L.mult)))
+		btn(lc, "Rompre le contrat · " .. eur(S.breakCost), {}, function()
+			ask("Rompre le contrat ?", "Ça te coûte " .. eur(S.breakCost) .. ". Tu redeviens indépendant.", "Rompre", function()
+				call("breakLabel")
+			end)
+		end)
+	else
+		small(lc, "Indépendant : tu gardes 100 % de tes revenus, mais la radio te joue peu." .. (F < 1500 and " Les labels commencent à appeler vers 1 500 fans." or ""))
+	end
+	for _, o in S.offers do
+		local tier = o.tier == "major" and "Major" or o.tier == "mid" and "Label moyen" or "Indé"
+		local r = itemRow(lc, nil, "<b>" .. esc(o.n) .. "</b>  " .. muteSpan(tier) .. "\n" .. muteSpan(string.format("Avance %s · garde %d %% · %d semaines · streams ×%s · expire sem. %d", eur(o.adv), math.round(o.cut * 100), o.dur, tostring(o.mult), o.exp), 14), 90)
+		btn(r, "Signer", { sz = UDim2.new(0, 90, 0, 46), auto = Enum.AutomaticSize.None, disabled = L ~= nil }, function()
+			ask("Signer chez " .. o.n .. " ?", string.format("Tu touches %s tout de suite. Pendant %d semaines, le label garde %d %% de tes revenus streaming et ventes.", eur(o.adv), o.dur, math.round(o.cut * 100)), "Signer", function()
+				call("sign", { id = o.id })
+			end)
+		end)
+	end
+
+	local tc = card(content)
+	h2(tc, "Tournée")
+	local T = S.tour
+	if T then
+		txt(tc, "En tournée <b>" .. esc(T.v) .. "</b> en " .. D.RN[T.r] .. ".", { rich = true })
+		kv(tc, "Dates restantes", nil, tostring(T.left))
+		kv(tc, "Billets vendus", nil, int(T.sold))
+		kv(tc, "Recettes", nil, eur(T.rev))
+	else
+		tourDraft.r = tourDraft.r or S.home
+		local rf = S.fansR[tourDraft.r] or 0
+		if rf < D.VENUES[tourDraft.v].min then
+			tourDraft.v = 1
+		end
+		small(tc, "Choisis une région, une taille de salle et un prix. Chaque semaine joue jusqu'à 4 dates.")
+		chips(tc, D.RK, tourDraft.r, function(r)
+			tourDraft.r = r
+			render(true)
+		end, function(k)
+			return D.RN[k]
+		end)
+		local vs = {}
+		for _, v in D.VENUES do
+			table.insert(vs, { n = v.n, sub = int(v.cap) .. " places · " .. v.d .. " dates · " .. fmt(v.min) .. " fans requis", price = eur(v.c), disabled = rf < v.min })
+		end
+		options(tc, vs, tourDraft.v, function(i)
+			tourDraft.v = i
+			render(true)
+		end)
+		chips(tc, { 1, 2, 3 }, tourDraft.p, function(p)
+			tourDraft.p = p
+			render(true)
+		end, function(p)
+			return "Prix " .. string.lower(D.PRICES[p].n)
+		end)
+		local V = D.VENUES[tourDraft.v]
+		txt(tc, fmt(rf) .. " fans en " .. D.RN[tourDraft.r] .. " · billet à " .. eur(math.round(V.p * D.PRICES[tourDraft.p].m)), { size = 14 })
+		btn(tc, "Lancer la tournée · " .. eur(V.c), {
+			main = true, disabled = rf < V.min or S.money < V.c,
+			why = rf < V.min and "Pas assez de fans dans cette région." or "Pas assez d'argent.",
+		}, function()
+			call("tour", { r = tourDraft.r, v = tourDraft.v, p = tourDraft.p })
+		end)
+	end
+	if #S.tours > 0 then
+		local done = {}
+		for _, t in S.tours do
+			table.insert(done, t.v .. " " .. D.RN[t.r] .. " (" .. int(t.sold) .. " billets)")
+		end
+		small(tc, "Dernières tournées : " .. table.concat(done, ", "))
+	end
+
+	local mc = card(content)
+	h2(mc, "Merch")
+	small(mc, "Achète du stock, il se vend chaque semaine. Les vinyles et CD comptent dans les ventes de ton album.")
+	for _, it in S.merch do
+		local r = itemRow(mc, nil, "<b>" .. esc(it.n) .. "</b>\n" .. muteSpan(string.format("Coût %s · vendu %s · stock %s · vendus %s", eur(it.c), eur(it.p), int(it.st), int(it.so)), 14), 150)
+		local bx = box(r, UDim2.new(0, 150, 0, 46))
+		hlist(bx, 6)
+		for _, n in { 100, 1000 } do
+			btn(bx, "+" .. n, { sz = UDim2.new(0.5, -3, 1, 0), auto = Enum.AutomaticSize.None, size = 14, disabled = S.money < it.c * n, why = "Pas assez d'argent.", padX = 2 }, function()
+				call("merch", { k = it.k, n = n })
+			end)
+		end
+	end
+
+	local wc = card(content)
+	h2(wc, "Trophées")
+	if #S.awards > 0 then
+		txt(wc, tostring(#S.awards) .. " trophée" .. (#S.awards > 1 and "s" or ""), { size = 26, w = "black", color = COL.gold })
+		for _, a in S.awards do
+			txt(wc, "• " .. a.c .. " · an " .. a.y, { size = 15 })
+		end
+	else
+		small(wc, "Les Platines d'Or ont lieu chaque année en semaine 6. Les nominations viennent du bilan de l'année précédente.")
+	end
+end
+
+---------------------------------------------------------------- Joueurs
+local function renderBoard()
+	local c = card(content)
+	h2(c, "Joueurs")
+	if not boardData then
+		small(c, "Chargement du classement…")
+	else
+		small(c, boardData.note)
+		if #boardData.rows == 0 then
+			small(c, "Personne encore. Sois le premier : passe une semaine.")
+		end
+		for i, r in boardData.rows do
+			local row = new("Frame", {
+				Parent = c, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y,
+				BackgroundColor3 = r.me and COL.acc or COL.card2, BackgroundTransparency = r.me and 0.75 or (i % 2 == 0 and 0.4 or 1),
+			})
+			corner(row, 8)
+			pad(row, 8, 6)
+			hlist(row, 6)
+			txt(row, tostring(i), { w = "black", size = 18, sz = UDim2.new(0, 34, 0, 0) })
+			local meta = string.format("%s · sem. %d · Hot 100 %s · %d trophée(s)", esc(r.genre), r.week or 1, (r.peak or 0) > 0 and ("n°" .. r.peak) or "—", r.awards or 0)
+			txt(row, "<b>" .. esc(r.artist) .. "</b>\n" .. muteSpan(meta), { rich = true, size = 15, sz = UDim2.new(1, -(34 + 100 + 12), 0, 0) })
+			txt(row, fmt(r.fans) .. " fans", { size = 13, color = COL.mute, ax = RIGHT, sz = UDim2.new(0, 100, 0, 0) })
+		end
+	end
+	local pc = card(content)
+	h3(pc, "Partie")
+	small(pc, saveMode == "online" and "Ta partie est sauvegardée en ligne : tu la retrouves sur tous tes appareils."
+		or saveMode == "error" and "Ta sauvegarde n'a pas pu être lue : rien ne sera écrasé pendant cette session. Reviens plus tard."
+		or "La sauvegarde est désactivée sur ce serveur (DataStores indisponibles).")
+	btn(pc, "Recommencer une carrière", {}, function()
+		ask("Recommencer ?", "Ta carrière actuelle sera remplacée. Ta ligne au classement sera mise à jour avec la nouvelle.", "Recommencer", function()
+			mk.name = ""
+			call("reset")
+		end)
+	end)
+end
+
+---------------------------------------------------------------- cérémonie
+function showCeremony()
+	local c = state.cer
+	cerOpen = true
+	local ov, p = overlay()
+	small(p, "Cérémonie annuelle")
+	txt(p, "Les Platines d'Or, an " .. c.y, { size = 28, w = "black" })
+	if c.won > 0 then
+		txt(p, "Tu repars avec " .. c.won .. " trophée" .. (c.won > 1 and "s" or "") .. " !", { w = "bold", color = COL.gold })
+	else
+		small(p, "Pas de trophée cette fois. Vise plus haut l'an prochain.")
+	end
+	for _, k in c.cats do
+		line(p)
+		txt(p, k.n, { w = "black" })
+		for i, n in k.noms do
+			local s = "• " .. n.t .. ((n.a and n.a ~= "") and (" · " .. n.a) or "") .. (i == k.win and " : gagnant" or "")
+			txt(p, s, { size = 15, w = i == k.win and "black" or nil, color = i == k.win and COL.gold or (n.me and COL.mint or COL.ink) })
+		end
+	end
+	btn(p, "Continuer", { main = true }, function()
+		ov:Destroy()
+		cerOpen = false
+		call("cerSeen")
+	end)
+end
+
+---------------------------------------------------------------- navigation et rendu
+local function go(v)
+	view = v
+	content.CanvasPosition = Vector2.zero
+	if v == "Charts" then
+		loadCharts(chTab, chSub)
+	elseif v == "Board" then
+		call("board")
+	end
+	render(false)
+end
+
+for _, t in TABS do
+	local b = new("TextButton", {
+		Parent = nav, Size = UDim2.new(0.2, 0, 1, 0), BackgroundTransparency = 1, RichText = true,
+		Text = t[2] .. "\n" .. t[3], TextSize = 13, FontFace = font("bold"), TextColor3 = COL.mute, ZIndex = 3,
+	})
+	navBtns[t[1]] = b
+	b.Activated:Connect(function()
+		go(t[1])
+	end)
+end
+
+function render(keepScroll)
+	local pos = content.CanvasPosition
+	for _, ch in content:GetChildren() do
+		if ch:IsA("GuiObject") then
+			ch:Destroy()
+		end
+	end
+	table.clear(spinning)
+	heroDisc = nil
+	ORD = 0
+	local inGame = hasGame == true and state ~= nil
+	top.Visible, nav.Visible = inGame, inGame
+	content.Position = UDim2.new(0, 0, 0, inGame and TOP_H or 0)
+	content.Size = UDim2.new(1, 0, 1, inGame and -(TOP_H + NAV_H) or 0)
+	if hasGame == nil then
+		txt(content, "Chargement de ta partie…", { color = COL.mute, ax = CENTER })
+		return
+	end
+	if not inGame then
+		renderMake()
+	else
+		local S = state
+		draft.g = draft.g or S.genre
+		if draft.t == "" then
+			draft.t = randomTitle()
+		end
+		sYear.Text = "An " .. D.year(S.week)
+		tWeek.Text = "Sem. " .. D.woy(S.week)
+		sMoney.Text = eur(S.money)
+		sFans.Text = fmt(S.fans)
+		sEnergy.Size = UDim2.new(math.clamp(S.energy / 100, 0, 1), 0, 1, 0)
+		syncLbl.Text = saveMode == "online" and "Sauvegardé en ligne" or saveMode == "error" and "Sauvegarde en pause" or "Sans sauvegarde"
+		for k, b in navBtns do
+			b.TextColor3 = (k == view) and COL.acc or COL.mute
+		end
+		if view == "Home" then
+			renderHome()
+		elseif view == "Studio" then
+			renderStudio()
+		elseif view == "Charts" then
+			renderCharts()
+		elseif view == "Biz" then
+			renderBiz()
+		else
+			renderBoard()
+		end
+	end
+	if keepScroll then
+		task.spawn(function()
+			RunService.Heartbeat:Wait()
+			content.CanvasPosition = pos
+		end)
+	end
+end
+
+-- Animations : vinyles de l'interface et vinyle géant du décor
+local worldVinyl, worldBase
+RunService.RenderStepped:Connect(function()
+	local t = os.clock()
+	for _, g in spinning do
+		if g.Parent then
+			g.Rotation = (t * 72) % 360
+		end
+	end
+	if not worldVinyl then
+		local w = workspace:FindFirstChild("PlatineWorld")
+		local v = w and w:FindFirstChild("Vinyl")
+		if v and v.PrimaryPart then
+			worldVinyl, worldBase = v, v.PrimaryPart.CFrame
+		end
+	elseif worldVinyl.Parent then
+		worldVinyl:PivotTo(worldBase * CFrame.Angles((t * 1.2) % (math.pi * 2), 0, 0))
+	end
+end)
+
+render(false)
+call("init")
+]]></ProtectedString></Properties></Item>
+</Item>
+</Item>
+</roblox>

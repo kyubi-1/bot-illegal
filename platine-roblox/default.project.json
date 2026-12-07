@@ -1,0 +1,23 @@
+{
+  "name": "Platine",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Platine": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Platine": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "PlatineUI": {
+          "$path": "src/client/PlatineUI.client.luau"
+        }
+      }
+    }
+  }
+}
