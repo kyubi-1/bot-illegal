@@ -88,7 +88,7 @@ local function home(A)
 	-- Grille d'applis
 	local g = K.grid(b, 3, 112, 12)
 	for _, ap in APPS do
-		local cell = new("TextButton", { Parent = g, BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
+		local cell = K.tag(new("TextButton", { Parent = g, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }), "app:" .. ap[1])
 		local ic = new("TextLabel", {
 			Parent = cell, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 4), Size = UDim2.new(0, 76, 0, 76),
 			BackgroundColor3 = C.white, Text = ap[3], TextSize = 36, FontFace = T.font("bold"),

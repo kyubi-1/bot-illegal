@@ -15,6 +15,21 @@ Pour la sauvegarde et le classement des joueurs :
 
 Sans ces deux étapes, le jeu fonctionne, mais rien n'est sauvegardé. L'écran « Joueurs » l'indique.
 
+## Le tutoriel
+
+À la création de l'artiste, **Mia, la manageuse**, guide le joueur en 10 étapes. Un anneau lumineux et un doigt montrent le bouton à toucher, et chaque étape avance quand l'action est vraiment faite :
+
+1. Accueil et objectif : le n°1 du Bloxboard.
+2. et 3. Aller au Studio et créer un son.
+4. Utiliser l'assistant, puis la cabine vocale.
+5. Sortir le son en single.
+6. Passer à la semaine suivante.
+7. et 8. Ouvrir le Bloxboard et comprendre les classements et certifications.
+9. Les actions Concert, Promo et Bosser, et l'énergie.
+10. Rivalités, feats, battles et QG 3D.
+
+À la fin, Mia offre une **prime de bienvenue de 2 000 €**. La progression est sauvegardée. On peut passer le tutoriel à tout moment, et le relancer depuis **Joueurs › Ta partie › Revoir le tutoriel** (sans seconde prime).
+
 ## L'interface
 
 Une application façon smartphone, en verre dépoli avec un dégradé corail → rose → violet. Le décor 3D reste visible derrière, flouté. L'interface s'adapte à la taille de l'écran : PC, tablette ou téléphone.
@@ -104,6 +119,7 @@ Au-delà, les multiples sont comptés (« 3× Platine », « 2× Diamant »…).
 | `src/client/PlatineUI/Pages.luau` | › PlatineUI › Pages | Création d'artiste, Carrière, Business, Joueurs |
 | `src/client/PlatineUI/Studio.luau` | › PlatineUI › Studio | Studio, assistant, cabine vocale, projets |
 | `src/client/PlatineUI/Apps.luau` | › PlatineUI › Apps | Téléphone : Bloxboard, Wavely, Critiques, Discographie, Pulse |
+| `src/client/PlatineUI/Tutorial.luau` | › PlatineUI › Tutorial | Tutoriel guidé de Mia |
 | `src/client/PlatineUI/Overlays.luau` | › PlatineUI › Overlays | Écran d'accueil, chargement de semaine, récap, Platine Awards, invitations, battles |
 
 Après une modification de `src/`, regénère le fichier de place :

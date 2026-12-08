@@ -162,7 +162,7 @@ function Engine.new(name, genre, home)
 		hype = 10, energy = 100, skill = 20, songs = {}, albums = {}, arts = arts, ns = {}, na = {},
 		offers = {}, tours = {}, merch = {}, awards = {}, years = {}, ye = { y = 1, s = {}, a = {} },
 		hist = {}, log = { "Bienvenue ! Enregistre ton premier son au studio." }, ach = {},
-		meArt = {}, news = {}, feed = {}, ml = 0, pfeats = {}, rivals = 0,
+		meArt = {}, news = {}, feed = {}, ml = 0, pfeats = {}, rivals = 0, tuto = 1,
 	}
 	for _ = 1, 170 do
 		table.insert(S.ns, npcSong(S, math.floor(rnd(0, 22))))
@@ -184,6 +184,9 @@ function Engine.fix(S)
 	end
 	S.ml = S.ml or 0
 	S.rivals = S.rivals or 0
+	if S.tuto == nil then
+		S.tuto = (S.week or 1) <= 3 and 1 or 99 -- anciennes sauvegardes : tuto seulement en tout début de partie
+	end
 	S.ye = S.ye or { y = 1, s = {}, a = {} }
 	S.ye.s = S.ye.s or {}
 	S.ye.a = S.ye.a or {}
@@ -1103,6 +1106,23 @@ function Engine.battleResult(S, win, opp, oppFans)
 	return msg, g
 end
 
+---------------------------------------------------------------- tutoriel
+Engine.TUTO_DONE = 99
+Engine.TUTO_BONUS = 2000
+function Engine.tuto(S, step)
+	if type(step) ~= "number" or step ~= step then
+		return nil, false
+	end
+	step = math.clamp(math.floor(step), 1, Engine.TUTO_DONE)
+	S.tuto = step
+	if step >= Engine.TUTO_DONE and not S.ach.tuto then
+		S.ach.tuto = 1
+		S.money += Engine.TUTO_BONUS
+		return "Prime de bienvenue de Mia : +" .. D.eur(Engine.TUTO_BONUS) .. " 🎁", true
+	end
+	return nil, true
+end
+
 ---------------------------------------------------------------- actions
 -- Chaque action renvoie (message, réussite).
 function Engine.act(S, k)
@@ -1403,7 +1423,7 @@ function Engine.snapshot(S, C)
 		top = best and { t = best.t, pos = best.pos, tot = best.o.tot or 0, prev = best.o.lp0 } or nil,
 		artRank = mineArt and mineArt.pos or nil,
 		breakCost = Engine.breakCost(S), ml = S.ml or 0, news = S.news, feed = S.feed, rivals = S.rivals or 0,
-		battles = S.battles, pfeats = #S.pfeats,
+		battles = S.battles, pfeats = #S.pfeats, tuto = S.tuto or 99,
 		rival = S.rival and {
 			n = S.rival.n, g = S.rival.g, pos = S.rival.pos, mypos = S.rival.mypos, me = S.rival.me, them = S.rival.them,
 			streak = S.rival.streak, since = S.rival.since, last = S.rival.last,

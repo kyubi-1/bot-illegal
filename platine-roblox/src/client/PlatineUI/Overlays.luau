@@ -29,6 +29,7 @@ end
 ---------------------------------------------------------------- écran d'accueil
 function O.splash(A)
 	local col, close, layer = A.screen({ z = 300, transp = 0 })
+	A.splashOpen = true
 	layer.BackgroundColor3 = C.bg0
 	local mid = K.box(col, UDim2.new(1, -40, 0, 0))
 	mid.AnchorPoint, mid.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
@@ -50,6 +51,7 @@ function O.splash(A)
 			return
 		end
 		done = true
+		A.splashOpen = false
 		close()
 	end
 	local b = K.button(mid, "Jouer", { style = "primary", sz = UDim2.new(0, 240, 0, 58), size = 20, icon = "▶" }, go)
@@ -158,7 +160,12 @@ function O.recap(A, onClose)
 		end
 		return
 	end
-	local p, close = A.modal({ center = true })
+	local p, close0 = A.modal({ center = true })
+	A.recapOpen = true
+	local function close()
+		A.recapOpen = false
+		close0()
+	end
 	K.label(p, "Récap · semaine " .. D.woy(L.week) .. " · an " .. D.year(L.week), C.pink)
 	K.gradText(p, "Ta semaine", 34, T.SIGNATURE, { ax = K.CENTER })
 	local g = K.grid(p, 3, 86, 10)

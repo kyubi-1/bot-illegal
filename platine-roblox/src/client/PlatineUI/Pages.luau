@@ -176,7 +176,7 @@ function P.Home(A)
 	-- Actions rapides
 	K.header(page, "Cette semaine")
 	local c = D.costs(S.fans, S.skill)
-	local acts = K.box(page, UDim2.new(1, 0, 0, 112))
+	local acts = K.tag(K.box(page, UDim2.new(1, 0, 0, 112)), "actions")
 	K.hlist(acts, 10)
 	for _, a in {
 		{ "gig", "🎤", "Concert", S.tour and "En tournée" or ("-" .. c.gig.e .. " ⚡") },
@@ -283,11 +283,13 @@ function P.Home(A)
 	end
 
 	-- Bouton flottant
-	local cta = K.button(A.float, A.pending and "Simulation…" or ("SEMAINE SUIVANTE  ›"), {
+	local cta
+	cta = K.button(A.float, A.pending and "Simulation…" or ("SEMAINE SUIVANTE  ›"), {
 		style = "primary", sz = UDim2.new(1, -24, 0, 58), size = 19, disabled = A.pending,
 	}, function()
 		A.nextWeek()
 	end)
+	K.tag(cta, "nextWeek")
 	cta.AnchorPoint, cta.Position, cta.ZIndex = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -(12 + 66 + 12)), 6
 	local gr = cta:FindFirstChildOfClass("UIGradient")
 	if gr then
@@ -592,6 +594,12 @@ function P.Board(A)
 	K.small(pc, A.save == "online" and "☁️ Sauvegardée en ligne : tu la retrouves sur tous tes appareils."
 		or A.save == "error" and "⚠️ Ta sauvegarde n'a pas pu être lue : rien ne sera écrasé pendant cette session."
 		or "💾 La sauvegarde est désactivée sur ce serveur.")
+	if A.state and A.restartTuto then
+		K.button(pc, "Revoir le tutoriel", { icon = "👩‍💼" }, function()
+			A.go("Home")
+			A.restartTuto()
+		end)
+	end
 	K.button(pc, "Recommencer une carrière", { style = "danger" }, function()
 		A.ask("Recommencer ?", "Ta carrière actuelle sera remplacée par une nouvelle.", "Recommencer", function()
 			A.mk.name = ""

@@ -324,6 +324,11 @@ handlers.merch = function(_, ses, p)
 	return { ok = ok, toast = msg }
 end
 
+handlers.tuto = function(_, ses, p)
+	local msg, ok = Engine.tuto(ses.S, p.step)
+	return { ok = ok, toast = msg }
+end
+
 handlers.cerSeen = function(_, ses)
 	if ses.S.cer then
 		ses.S.cer.seen = true

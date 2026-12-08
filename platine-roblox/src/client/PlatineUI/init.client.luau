@@ -17,6 +17,7 @@ local Pages = require(script:WaitForChild("Pages"))
 local Studio = require(script:WaitForChild("Studio"))
 local Apps = require(script:WaitForChild("Apps"))
 local Overlays = require(script:WaitForChild("Overlays"))
+local Tutorial = require(script:WaitForChild("Tutorial"))
 local C, new = T.C, K.new
 
 ---------------------------------------------------------------- état partagé
@@ -96,6 +97,7 @@ local qgBtn = new("TextButton", {
 K.round(qgBtn)
 K.stroke(qgBtn, C.white, 1, 0.85)
 K.press(qgBtn)
+K.tag(qgBtn, "qg")
 local dateChip = headerChip()
 local moneyChip = headerChip()
 moneyChip.TextColor3 = C.mint
@@ -149,6 +151,7 @@ for i, t in TABS do
 	lb.Position, lb.ZIndex = UDim2.new(0, 0, 0, 38), 8
 	K.press(b)
 	navBtns[t[1]] = { b = b, lb = lb, i = i }
+	K.tag(b, "nav:" .. t[1])
 	b.Activated:Connect(function()
 		A.go(t[1])
 	end)
@@ -605,6 +608,10 @@ Push.OnClientEvent:Connect(function(m)
 end)
 
 ---------------------------------------------------------------- démarrage
+function A.uiScale()
+	return rootScale.Scale
+end
 A.render(false)
 Overlays.splash(A)
+Tutorial.start(A)
 A.call("init")

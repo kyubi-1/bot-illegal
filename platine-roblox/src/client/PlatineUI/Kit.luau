@@ -11,6 +11,13 @@ local LEFT, RIGHT, CENTER = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right,
 K.LEFT, K.RIGHT, K.CENTER = LEFT, RIGHT, CENTER
 
 ---------------------------------------------------------------- bases
+-- Éléments repérés par le tutoriel (anneau lumineux)
+K.tags = {}
+function K.tag(o, name)
+	K.tags[name] = o
+	return o
+end
+
 local ORD = 0
 function K.resetOrder()
 	ORD = 0

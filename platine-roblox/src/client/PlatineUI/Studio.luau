@@ -42,7 +42,12 @@ function St.booth(A)
 	local title = D.clip((d.t or ""):gsub("^%s+", ""):gsub("%s+$", ""), 30)
 	local Z, SPEED = D.STUDIOS[d.st].z, D.PRODS[d.pr].s
 	local G = { take = 1, accs = {}, pos = 0, dir = 1, c = 50, lock = 0, done = false }
-	local col, close = A.screen({ z = 140 })
+	local col, close0 = A.screen({ z = 140 })
+	A.boothOpen = true
+	local function close(i)
+		A.boothOpen = false
+		close0(i)
+	end
 	K.pad(col, 40, 20, 30, 20)
 	K.vlist(col, 16, Enum.HorizontalAlignment.Center)
 	local v = K.vinyl(col, 120, T.SIGNATURE, C.pink)
@@ -185,10 +190,10 @@ function St.result(A, s)
 	local r = K.box(p, UDim2.new(1, 0, 0, 52))
 	K.hlist(r, 10)
 	K.button(r, "Plus tard", { sz = UDim2.new(0.42, -5, 1, 0) }, close)
-	K.button(r, "Sortir en single 🚀", { style = "primary", sz = UDim2.new(0.58, -5, 1, 0), size = 16 }, function()
+	K.tag(K.button(r, "Sortir en single 🚀", { style = "primary", sz = UDim2.new(0.58, -5, 1, 0), size = 16 }, function()
 		close()
 		A.call("release", { id = s.id })
-	end)
+	end), "release")
 end
 
 ---------------------------------------------------------------- assistant de session
@@ -198,7 +203,12 @@ function St.wizard(A)
 		d.ft = nil -- featuring consommé ou plus disponible
 	end
 	local step = 1
-	local col, close = A.screen({ z = 130 })
+	local col, close0 = A.screen({ z = 130 })
+	A.wizardOpen = true
+	local function close(i)
+		A.wizardOpen = false
+		close0(i)
+	end
 
 	local top = K.box(col, UDim2.new(1, 0, 0, 120))
 	K.pad(top, 16, 16, 0, 16)
@@ -586,6 +596,7 @@ function St.page(A)
 		end)
 		if i == 1 then
 			b.LayoutOrder = 1
+			K.tag(b, "newSong")
 		end
 	end
 
